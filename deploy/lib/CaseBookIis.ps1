@@ -243,19 +243,27 @@ function Sync-CaseBookAnonymousCarveOuts {
     return $results
 }
 
+function ConvertFrom-CaseBookIisValue($Value) {
+    # Get-ItemProperty on an IIS: path returns some attributes as plain values and others (processModel.userName among
+    # them) as a ConfigurationAttribute, whose [string] is its type name, not the value. The value as a string, either way.
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string]) { return $Value }
+    if ($Value.PSObject.Properties['Value']) { return [string]$Value.Value }
+    return [string]$Value
+}
+
 function Get-CaseBookAppPoolSid([string] $SiteName) {
     # The SID the site's app pool runs as, or $null when the site, pool or account can't be resolved.
     try {
         if (-not $SiteName -or -not (Test-Path "IIS:\Sites\$SiteName")) { return $null }
-        $pool = (Get-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool)
-        if ($pool -isnot [string]) { $pool = $pool.Value }
+        $pool = ConvertFrom-CaseBookIisValue (Get-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool)
         if (-not $pool) { return $null }
-        $type = [string](Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType)
+        $type = ConvertFrom-CaseBookIisValue (Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType)
         switch ($type) {
             'LocalSystem'    { return New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18') }
             'LocalService'   { return New-Object System.Security.Principal.SecurityIdentifier('S-1-5-19') }
             'NetworkService' { return New-Object System.Security.Principal.SecurityIdentifier('S-1-5-20') }
-            'SpecificUser'   { $account = [string](Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.userName) }
+            'SpecificUser'   { $account = ConvertFrom-CaseBookIisValue (Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.userName) }
             default          { $account = "IIS AppPool\$pool" }   # ApplicationPoolIdentity
         }
         if (-not $account) { return $null }

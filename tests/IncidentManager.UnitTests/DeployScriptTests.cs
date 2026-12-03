@@ -21,6 +21,32 @@ public partial class DeployScriptTests
     }
 
     [Fact]
+    public void The_app_pool_account_is_read_as_its_value_not_the_attribute_IIS_wraps_it_in()
+    {
+        // Get-ItemProperty returns processModel.userName as a ConfigurationAttribute, whose [string] is its type name, so a
+        // pool run as a gMSA or domain account wasn't resolved, and the kept deploy folder lost the pool's read access.
+        var lib = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "lib", "CaseBookIis.ps1"));
+        lib.Should().Contain("function ConvertFrom-CaseBookIisValue")
+            .And.Contain("$account = ConvertFrom-CaseBookIisValue (Get-ItemProperty \"IIS:\\AppPools\\$pool\" -Name processModel.userName)")
+            .And.Contain("$type = ConvertFrom-CaseBookIisValue (Get-ItemProperty \"IIS:\\AppPools\\$pool\" -Name processModel.identityType)");
+        Directory.EnumerateFiles(Path.Combine(RepoRoot(), "deploy"), "*.ps*1", SearchOption.AllDirectories)
+            .Where(f => File.ReadAllText(f).Contains("[string](Get-ItemProperty", StringComparison.Ordinal))
+            .Select(f => Path.GetFileName(f))
+            .Should().BeEmpty("[string] on an IIS attribute gives its type name; use ConvertFrom-CaseBookIisValue");
+    }
+
+    [Fact]
+    public void The_upgrade_exits_0_when_it_succeeds_not_with_robocopys_last_code()
+    {
+        // robocopy's 3 ("files copied") stayed in $LASTEXITCODE and became the process's exit code, so a scheduled task or
+        // pipeline read a successful upgrade as failed. Failures throw, so ending on exit 0 hides none.
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "Upgrade-CaseBook.ps1")).TrimEnd();
+        script.Should().EndWith("exit 0");
+        script.Should().MatchRegex(@"& \$bundleScript @pass\s*(#[^\n]*\n\s*)*exit 0", "the hand-over to the bundle's script ends with exit 0");
+        script.Should().MatchRegex(@"Nothing has been changed\.""\s*\n\s*exit 0", "a -WhatIf run ends with exit 0");
+    }
+
+    [Fact]
     public void The_deploy_scripts_are_plain_ascii(/* REV-79 */)
     {
         // Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page, so a non-ASCII character (an em dash) turns

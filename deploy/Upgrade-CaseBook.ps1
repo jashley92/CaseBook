@@ -472,7 +472,9 @@ if ($BundleZip) {
         $handoverName = if ($Version) { $Version } elseif ($tag) { $tag } else { 'new' }
         Write-Step "Handing over to the upgrade script in the $handoverName bundle"
         & $bundleScript @pass
-        return
+        # A failure there throws. What it leaves in $LASTEXITCODE (robocopy's 3, "files copied") isn't one, and would be
+        # this process's exit code if it ended without saying.
+        exit 0
     }
 
     # ZipFile rather than Expand-Archive, which in Windows PowerShell 5.1 takes many times as long over the app's files.
@@ -852,7 +854,7 @@ Write-Host ""
 # -WhatIf it said no, which ran the prompt and then the real backup. It now answers -Confirm only.
 if ($dryRun) {
     Write-Host "What if: Performing the operation ""Upgrade CaseBook"" on target ""$SiteName"". Nothing has been changed."
-    return
+    exit 0
 }
 if (-not $PSCmdlet.ShouldProcess($SiteName, "Upgrade CaseBook")) { Write-Warn2 "Aborted by user."; return }
 if (-not $Force -and -not $PSBoundParameters.ContainsKey('Confirm')) {
@@ -1120,3 +1122,7 @@ Backups for rollback are under:
   $BackupRoot
   (config + site-rollback\; the DB backup is in the SQL instance's default backup directory)
 "@ -ForegroundColor Green
+
+# Succeeded: say so. Otherwise the process exits with the last robocopy's code (3 when it copied files), which a
+# scheduled task or pipeline reads as a failure.
+exit 0
