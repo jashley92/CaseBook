@@ -294,6 +294,6 @@ public class IocImportConverterTests
         var r = IocImportConverter.Convert("{\n  \"case\": {\n    \"title\": \"x\",\n");
 
         r.Ok.Should().BeFalse();
-        r.Error.Should().StartWith("This isn't valid JSON.").And.Contain("around line 4");
+        r.Error.Should().StartWith("This isn't valid JSON. Line 3,").And.Contain("stops before its JSON is finished");
     }
 }

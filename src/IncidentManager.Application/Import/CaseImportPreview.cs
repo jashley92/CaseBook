@@ -10,6 +10,10 @@ public sealed record CaseImportParse(CaseImportDocument? Document, string? Error
     public int UnzonedTimes { get; init; }
     public TimeZoneInfo? UnzonedZone { get; init; }
 
+    /// <summary>CAP-41: for a document that isn't valid JSON (or doesn't fit the format), where and why;
+    /// <see cref="Error"/> is its message.</summary>
+    public PastedJsonFault? Fault { get; init; }
+
     public bool Ok => Document is not null && Error is null;
     public static CaseImportParse Fail(string error) => new(null, error);
     public static CaseImportParse Success(CaseImportDocument doc) => new(doc, null);

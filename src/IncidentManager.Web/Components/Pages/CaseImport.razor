@@ -229,7 +229,17 @@ else if (_pending.Count > 0)
     {
         <div class="alert alert-info small mt-2 mb-0" role="status">@_zoneNote</div>
     }
-    @if (_parseError is not null)
+    @if (_fixNote is not null)
+    {
+        @* CAP-41: what the fix button changed in the box. *@
+        <div class="alert alert-info small mt-2 mb-0" role="status"><span class="bi bi-check2 me-1" aria-hidden="true"></span>@_fixNote</div>
+    }
+    @if (_parseFault is { } pf && _parseError == pf.Message)
+    {
+        @* CAP-41: where and why the JSON breaks, the line marked, Show where, and a fix when one is certain. *@
+        <PastedJsonProblem Fault="pf" BoxId="imp-json" OnFix="FixPasted" />
+    }
+    else if (_parseError is not null)
     {
         @* Stays put next to the document (not a toast) so it can be read while fixing the text. *@
         <div class="alert alert-danger small mt-2 mb-0" role="alert">@_parseError</div>
@@ -876,6 +886,7 @@ else if (_pending.Count > 0)
         _existingError = null;
         _fileName = null;
         (_zoneNote, _readZoneId) = (null, null);   // BUG-655
+        _fixNote = null;   // CAP-41
         _gate.UseGate(null);
     }
 
@@ -909,6 +920,10 @@ else if (_pending.Count > 0)
     private bool _applying;
     private string? _error;
     private string? _parseError;
+    // CAP-41: where and why the document last read breaks (shown while _parseError is its message), and what the fix
+    // button changed.
+    private PastedJsonFault? _parseFault;
+    private string? _fixNote;
     private bool _showSample;
     private string? _existingNumber;
     private string? _existingError;
@@ -962,6 +977,7 @@ else if (_pending.Count > 0)
             await ShowInBox(_text);   // BUG-605: the box isn't bound, so it's shown there explicitly
             if (!_reads.IsCurrent(r)) return;
             _zoneNote = null;   // BUG-655: about the document before this one
+            _fixNote = null;   // CAP-41: as the zone note
             await Preview();
         }
         catch (Exception ex)
@@ -1019,6 +1035,21 @@ else if (_pending.Count > 0)
         if (!string.Equals(text, _text, StringComparison.Ordinal)) _fileName = null;
         _text = text;
         _zoneNote = null;
+        _fixNote = null;   // CAP-41: about the text before this one
+        await Preview();
+    }
+
+    // CAP-41: the fix button under a document that isn't valid JSON: the box gets the repaired text, which is read again
+    // at once (the repair is offered only when it parses), and the page says what changed. Nothing is applied: the preview
+    // is still reviewed first.
+    internal async Task FixPasted(PastedJsonRepair repair)
+    {
+        if (_readingBox || _reviewingPendingId is not null) return;
+        _reads.Begin();   // BUG-601: a file or paste still being read is superseded by this text
+        _text = repair.Text;
+        await ShowInBox(_text);
+        _zoneNote = null;
+        _fixNote = repair.Note;
         await Preview();
     }
 
@@ -1048,6 +1079,7 @@ else if (_pending.Count > 0)
         _readZoneId = zone.Id;   // BUG-655
         var converted = IocImportConverter.Convert(_text, _fileName, unzonedIn: zone);
         _parseError = null;
+        _parseFault = converted.Fault;   // CAP-41
         if (!converted.Ok)
         {
             (_preview, _shown) = (null, null);
@@ -1179,6 +1211,7 @@ else if (_pending.Count > 0)
         _existingError = null;
         _fileName = null;
         (_zoneNote, _readZoneId) = (null, null);   // BUG-655
+        _fixNote = null;   // CAP-41
         _related = [];
         ++_gateSeq;   // BUG-446: as Preview
         _gate.UseGate(null);

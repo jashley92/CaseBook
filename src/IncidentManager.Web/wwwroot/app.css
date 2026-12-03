@@ -3561,3 +3561,10 @@ tr:hover > .im-row-act > *, tr:focus-within > .im-row-act > *, .im-row-act > [ar
 .im-lr-state { white-space: nowrap; }
 .im-lr-marks { display: flex; align-items: center; gap: .75rem; font-size: var(--im-text-sm); }
 .im-lr-phase { margin-top: .15rem; font-size: var(--im-text-sm); color: var(--im-text-muted); }
+
+/* CAP-41: under a pasted import that isn't valid JSON (PastedJsonProblem): the line with the trouble, and the trouble
+   itself in solid amber with dark text on it in both themes, so one character stands out. It wraps rather than scrolls,
+   so the mark is always in sight. */
+.im-json-excerpt { padding: .35rem .5rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--im-text-sm); color: var(--bs-body-color);
+    background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: var(--im-radius); }
+.im-json-mark { padding: 0 .2rem; margin: 0 .05rem; background: var(--bs-warning); color: var(--bs-dark); font-weight: 600; border-radius: var(--im-radius); }

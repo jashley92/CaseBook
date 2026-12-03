@@ -215,5 +215,43 @@ window.imTextValue = {
     set: function (id, value) {
         const el = document.getElementById(id);
         if (el && el.value !== value) el.value = value || '';
+    },
+    // CAP-41: select a stretch of the box, at a line and character counted from 1, and bring it into view. By line and
+    // character, not offset: a box shows an uploaded file's CRLF line ends as LF. The server read the text when Preview
+    // was pressed, so if it has been edited since, the nearest place the marked text is written is taken.
+    select: function (id, lineNo, column, length, text) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const value = el.value;
+        let from = 0;
+        for (let l = 1; l < lineNo; l++) {
+            const nl = value.indexOf('\n', from);
+            if (nl < 0) { from = value.length; break; }
+            from = nl + 1;
+        }
+        from += column - 1;
+        if (text && value.substr(from, length) !== text) {
+            const before = value.lastIndexOf(text, from), after = value.indexOf(text, from);
+            from = before < 0 ? after : after < 0 ? before : (from - before <= after - from ? before : after);
+        }
+        from = Math.max(0, Math.min(from, value.length));
+        const to = Math.min(value.length, from + length);
+        el.focus();
+        el.setSelectionRange(from, to);
+        // A textarea doesn't scroll to a selection set from script in every browser: put its line near the top.
+        const line = value.slice(0, from).split('\n').length - 1;
+        const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20;
+        el.scrollTop = Math.max(0, (line - 2) * lineHeight);
+        el.scrollIntoView({ block: 'nearest' });
     }
 };
+
+// CAP-41: a pasted import's "Show where" (PastedJsonProblem): data-im-select names the box; data-im-line, data-im-column
+// and data-im-length the stretch; data-im-text what it should hold.
+document.addEventListener('click', function (e) {
+    const btn = e.target.closest && e.target.closest('[data-im-select]');
+    if (!btn) return;
+    const num = function (name, fallback) { return parseInt(btn.getAttribute(name), 10) || fallback; };
+    window.imTextValue.select(btn.getAttribute('data-im-select'), num('data-im-line', 1), num('data-im-column', 1),
+        num('data-im-length', 0), btn.getAttribute('data-im-text') || '');
+});
