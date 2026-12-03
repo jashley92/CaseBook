@@ -16,7 +16,10 @@
     -EvidencePath and -KeysPath where its evidence store and keys folder were restored. It's checked with DBCC CHECKDB and
     left as it is.
 
-    Then casebook-keytool verify-restore checks the copy, as the app would read it:
+    Then the installed build checks it can run on the copy (IncidentManager.Web.dll --verify-database: it knows every
+    migration the database records, none of its own is missing, and a page of each core table reads; skipped with
+    -SqlCredential, or with no dotnet on the PATH), and casebook-keytool verify-restore checks the copy, as the app would
+    read it:
       - the database opens;
       - the audit trail's hash chain is intact from its first entry to its last;
       - every integrity seal's signature is authentic and its chain head unchanged;
@@ -28,6 +31,8 @@
     set and the checks' findings. A failure writes the reason instead (Diagnostics shows it as Failed) and exits with
     code 2. The findings are also kept as restore-check-<time>.json in the backup set (or the work folder).
     The scratch database and work folder are removed afterwards unless -KeepRestored.
+    It refuses a -ScratchDatabase named like the live database, on any instance, and replaces an existing database of the
+    scratch name only when an earlier drill restored it (it marks each with a CaseBookRestoreDrill extended property).
 
     Run it as an account that can restore databases on -SqlInstance (dbcreator, or sysadmin), read the backup, and
     write the status file. On a recovery server without the signing certificate, give -PublicKeys: a folder of the
@@ -103,13 +108,21 @@ try {
         }
         $manifest = Get-Content (Join-Path $BackupSet 'backup-set.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         $from = Split-Path -Leaf $BackupSet
-        if ($ScratchDatabase -eq $live.Name -and $SqlInstance -eq $live.Instance) { throw "The scratch database can't be the live one ($($live.Name))." }
+        # Refused by name alone, whatever -SqlInstance says: '.', localhost and the server's FQDN are all the live instance.
+        $scratchRefusal = Get-CaseBookScratchRefusal $ScratchDatabase $live.Name
+        if ($scratchRefusal) { throw $scratchRefusal }
         Write-Host "Restoring $from into $ScratchDatabase on $SqlInstance" -ForegroundColor Cyan
 
         $conn = New-CaseBookSqlConnection -SqlInstance $SqlInstance -DbName 'master' -SqlCredential $SqlCredential
         try {
             $exists = Invoke-CaseBookSqlScalar -Connection $conn -Sql 'SELECT COUNT(*) FROM sys.databases WHERE name = @n' -Parameters @{ '@n' = $ScratchDatabase }
             if ([int]$exists -gt 0) {
+                # Only a database a drill restored (it carries the marker) is dropped: on a shared instance the name given
+                # can be another install's live database. One that can't be read (offline, restoring) isn't proven a drill's.
+                $marked = $false
+                try { $marked = [int](Invoke-CaseBookSqlScalar -Connection $conn -Sql (Get-CaseBookDrillMarkerQuery $ScratchDatabase)) -gt 0 } catch { }
+                $dropRefusal = Get-CaseBookScratchDropRefusal -Scratch $ScratchDatabase -SqlInstance $SqlInstance -Marked $marked
+                if ($dropRefusal) { throw $dropRefusal }
                 Write-Host "  Removing the scratch database left by an earlier drill." -ForegroundColor Gray
                 $null = Invoke-CaseBookSqlQuery -Connection $conn -Sql "ALTER DATABASE $(Get-SqlName $ScratchDatabase) SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE $(Get-SqlName $ScratchDatabase);"
             }
@@ -126,9 +139,18 @@ try {
                 $params["@p$i"] = $dir.TrimEnd('\', '/') + $sep + "$ScratchDatabase-$($f.LogicalName)$ext"
                 $moves += "MOVE @l$i TO @p$i"; $i++
             }
-            $null = Invoke-CaseBookSqlQuery -Connection $conn -Parameters $params -Sql (
-                "RESTORE DATABASE $(Get-SqlName $ScratchDatabase) FROM DISK = @bak WITH CHECKSUM, RECOVERY, " + ($moves -join ', '))
+            try {
+                $null = Invoke-CaseBookSqlQuery -Connection $conn -Parameters $params -Sql (
+                    "RESTORE DATABASE $(Get-SqlName $ScratchDatabase) FROM DISK = @bak WITH CHECKSUM, RECOVERY, " + ($moves -join ', '))
+            } catch {
+                # The name was free before the restore, so a database there now is this restore's, left half done: removed,
+                # so it doesn't stand unmarked in the next drill's way.
+                try { $null = Invoke-CaseBookSqlQuery -Connection $conn -Sql "IF DB_ID(N'$($ScratchDatabase.Replace("'", "''"))') IS NOT NULL DROP DATABASE $(Get-SqlName $ScratchDatabase);" } catch { }
+                throw
+            }
             $restoredHere = $true
+            # Marked as the drill's at once, so a later drill may replace it and nothing else ever is.
+            $null = Invoke-CaseBookSqlQuery -Connection $conn -Sql (Get-CaseBookDrillMarkerSql $ScratchDatabase)
         } finally { $conn.Dispose() }
         $database = $ScratchDatabase
         $evidence = $manifest.evidence.mirror
@@ -180,6 +202,26 @@ try {
     Set-Path $settings 'Storage:Encryption:EnvelopePath' (Join-Path $keys 'evidence-key.json')
     $settings | ConvertTo-Json -Depth 32 | Set-Content -Path (Join-Path $scratch 'appsettings.Production.json') -Encoding UTF8
 
+    # Whether the installed build would run on the restored database: IncidentManager.Web.dll --verify-database opens it,
+    # checks the build knows every migration it records and none is missing, and reads a page of each core table. Run as
+    # this account (Windows authentication); with -SqlCredential there's no safe way to hand it the password, so it's skipped.
+    $webDll = Join-Path $site.Folder 'IncidentManager.Web.dll'
+    $appFailed = $null
+    if ($SqlCredential) { $appCheck = "app: skipped (a SQL login was given, and there's no safe way to hand its password to the app's check)" }
+    elseif (-not (Test-Path -LiteralPath $webDll) -or -not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        $appCheck = "app: skipped (no IncidentManager.Web.dll in $($site.Folder), or no dotnet on the PATH)"
+    }
+    else {
+        Write-Host "  The installed build against the restored database" -ForegroundColor Gray
+        $said = @(& dotnet $webDll --verify-database $b.ConnectionString 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -eq 0) { $appCheck = 'app: the installed build can run on the restored database' }
+        else {
+            $appFailed = 'app: ' + ((@($said | Where-Object { $_ -like 'FAIL*' } | Select-Object -First 3) -join ' ') -replace '^\s*$', "--verify-database exited $LASTEXITCODE")
+            $appCheck = $appFailed
+        }
+        Write-Host "  $appCheck" -ForegroundColor $(if ($appFailed) { 'Red' } else { 'Gray' })
+    }
+
     $toolArgs = @('verify-restore', '--site', $scratch, '--out', $reportPath)
     if ($HashAll) { $toolArgs += '--hash-all' } else { $toolArgs += @('--sample', "$Sample") }
     if ($PublicKeys) { $toolArgs += @('--public-keys', $PublicKeys) }
@@ -194,15 +236,15 @@ try {
                   elseif ($statusFile) { Join-Path (Split-Path -Parent $statusFile) "restore-check-$stamp.json" } else { $null }
     if ($keptReport) { Copy-Item $reportPath $keptReport -Force; Write-Host "  Findings: $keptReport" -ForegroundColor Gray }
 
-    if ($exit -eq 0 -and $report.passed) {
+    if ($exit -eq 0 -and $report.passed -and -not $appFailed) {
         if ($statusFile) {
             Set-CaseBookBackupStatus -Path $statusFile -Values @{
-                lastVerifiedRestoreUtc = Get-UtcStamp; lastVerifiedRestoreSet = $from; lastRestoreSummary = "DBCC CHECKDB: passed; $($report.summary)"
+                lastVerifiedRestoreUtc = Get-UtcStamp; lastVerifiedRestoreSet = $from; lastRestoreSummary = "DBCC CHECKDB: passed; $appCheck; $($report.summary)"
             }
         }
         Write-Host "Restore verified: $from." -ForegroundColor Green
     } else {
-        $failed = @($report.checks | Where-Object { -not $_.passed } | ForEach-Object { "$($_.check): $($_.detail)" }) -join ' | '
+        $failed = @(@($report.checks | Where-Object { -not $_.passed } | ForEach-Object { "$($_.check): $($_.detail)" }) + @($appFailed | Where-Object { $_ })) -join ' | '
         throw "A check failed on $from. $failed"
     }
 }

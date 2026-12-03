@@ -84,9 +84,21 @@ set it to `Dev` on a server. The same check stops any other non-Development envi
 
 - **Causes:** Windows authentication isn't negotiating: no SPN for the site's hostname, Kerberos disabled, the
   browser not treating the site as intranet, or anonymous authentication still on.
-- **Steps:** `setspn -Q HTTP/<hostname>`; check IIS authentication settings for the site (Windows on, anonymous
+- **Steps:** `setspn -Q HTTP/<hostname>`, or `Verify-Install.ps1 -Url`, which checks each host name's SPN against the
+  account that decrypts the tickets; check IIS authentication settings for the site (Windows on, anonymous
   off except `/api`, `/health`, `/branding/logo` and `/agenda/feed.ics`); try from a domain-joined machine with the
   site in the Local intranet zone.
+
+### People sign in with NTLM, not Kerberos
+
+- **Causes:** no `HTTP/<host>` SPN for the name people open, the SPN on an account that doesn't decrypt the tickets
+  (or on two accounts), the site opened by an IP address or a CNAME, or a browser on a machine outside the domain or
+  on the server itself. Nothing fails, so nobody notices; NTLM is slower, can't be delegated, and fails where a domain
+  turns it off.
+- **Where to look:** **Administration → Diagnostics → Windows sign-in**: your own sign-in's protocol, everyone's since
+  the app started, and the host names that ended in NTLM. `Verify-Install.ps1 -Url` and `Upgrade-CaseBook.ps1` check
+  each host name's SPN against the account that decrypts the tickets and print the `setspn` that fixes it.
+- **After a fix:** a client keeps the ticket it has; `klist purge` on the client, or sign out of Windows and back in.
 
 ### Health probe returns 401
 

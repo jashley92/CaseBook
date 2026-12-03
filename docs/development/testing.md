@@ -153,7 +153,8 @@ The immutability, model and vulnerable-package checks run even when the Sonar st
 Cloud outage doesn't hide them.
 
 CodeQL runs through GitHub's default setup, not a workflow file. Dependabot proposes weekly NuGet and GitHub
-Actions updates (EF Core and `Microsoft.Extensions.*` majors are held back).
+Actions updates (EF Core and `Microsoft.Extensions.*` majors are held back). EF Core packages are pinned to an exact
+version, and they and the `dotnet-ef` tool arrive in one grouped PR so the tool always matches the packages.
 
 `.github/workflows/release.yml` runs on a `v*` tag. It first runs every CI job above on the tagged commit, except
 Sonar, which only analyses `main` and PRs. Instead, `tools/ci/check-sonar-quality-gate.sh` finds SonarQube Cloud's

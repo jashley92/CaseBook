@@ -54,6 +54,11 @@ Virtual hardware is fine. RCSI is enabled on the database (read-heavy dashboards
 - [ ] Five **AD security groups** for the roles (names are yours):
       Analysts, Incident Commanders, Leadership/Managers, Legal/Privacy, App Admins.
 - [ ] If using a gMSA: install it on the web host — `Install-ADServiceAccount svc-casebook`.
+- [ ] A **Kerberos SPN** for the site hostname, set by a domain admin: `setspn -S HTTP/casebook.contoso.com CONTOSO\WEB01$`,
+      on the web host's computer account with IIS's defaults (kernel-mode authentication on, `useAppPoolCredentials` off).
+      The installer doesn't set it; `Verify-Install.ps1` and `Upgrade-CaseBook.ps1` warn, with the command, when it's
+      missing or on the wrong account. Without it, sign-in still works, over NTLM, which is slower, can't be delegated,
+      and fails where a domain turns NTLM off. **Diagnostics → Windows sign-in** shows which one people use.
 - [ ] A **TLS certificate** for the site hostname installed in `LocalMachine\My` (note its thumbprint),
       **or** a TLS-terminating reverse proxy / load balancer in front.
 
@@ -355,7 +360,8 @@ The smoke test checks the app pool, a signed-in request to the site, and that `/
 `/branding/logo` and `/agenda/feed.ics` reach CaseBook without a sign-in (a 401 or 403 there is IIS refusing first).
 It then checks WebSockets: the IIS WebSocket Protocol feature is installed, `system.webServer/webSocket` is on for the
 site (`-SiteName` if yours isn't `CaseBook`), and a real WebSocket handshake to `/_blazor`, signed in, answers
-`101 Switching Protocols`. A FAIL names the fix: `Install-WindowsFeature Web-WebSockets`, and check any reverse proxy or
+`101 Switching Protocols`. It also warns when a host name the site answers to has no `HTTP/<host>` SPN on the account
+that decrypts its Kerberos tickets, with the `setspn` command. A FAIL names the fix: `Install-WindowsFeature Web-WebSockets`, and check any reverse proxy or
 load balancer passes the `Upgrade` and `Connection` headers. Run it with the URL users open (through the load
 balancer) to test what's in front too.
 
@@ -365,6 +371,8 @@ Then, signed in as a mapped user:
 - [ ] **Integrity → "Verify now"** reports the chain **VALID**.
 - [ ] **Diagnostics → Browser connection** shows *WebSockets* for this browser (the health check of the same name
       is flagged under *Needs attention* when it's Server-Sent Events or long polling).
+- [ ] **Diagnostics → Windows sign-in** shows *Kerberos* for a sign-in from a domain machine other than the server
+      (a browser on the server itself always uses NTLM).
 - [ ] **Diagnostics** shows *Search: full-text (SQL Server)* if you installed Full-Text Search (§1.4), or
       *Search: substring (full-text not installed)* if not. Either works.
 - [ ] Create a throwaway case; confirm it saves and appears in the audit trail. (Prod does **not**

@@ -852,6 +852,10 @@
             <h6 class="im-cap mt-3" id="diag-connection">Browser connection</h6>
             <IncidentManager.Web.Components.Shared.CircuitTransportPanel />
 
+            @* Whether Windows sign-ins use Kerberos or fall back to NTLM: this admin's, and everyone's since start-up. *@
+            <h6 class="im-cap mt-3" id="diag-signin">Windows sign-in</h6>
+            <IncidentManager.Web.Components.Shared.SignInProtocolPanel />
+
             <h6 class="im-cap mt-3" id="diag-delivery">Delivery health</h6>
             <IncidentManager.Web.Components.Shared.DeliveryHealthPanel />
 

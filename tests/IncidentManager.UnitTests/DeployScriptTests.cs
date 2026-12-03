@@ -21,6 +21,80 @@ public partial class DeployScriptTests
     }
 
     [Fact]
+    public void The_app_pool_account_is_read_as_its_value_not_the_attribute_IIS_wraps_it_in()
+    {
+        // Get-ItemProperty returns processModel.userName as a ConfigurationAttribute, whose [string] is its type name, so a
+        // pool run as a gMSA or domain account wasn't resolved, and the kept deploy folder lost the pool's read access.
+        var lib = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "lib", "CaseBookIis.ps1"));
+        lib.Should().Contain("function ConvertFrom-CaseBookIisValue")
+            .And.Contain("$account = ConvertFrom-CaseBookIisValue (Get-ItemProperty \"IIS:\\AppPools\\$pool\" -Name processModel.userName)")
+            .And.Contain("$type = ConvertFrom-CaseBookIisValue (Get-ItemProperty \"IIS:\\AppPools\\$pool\" -Name processModel.identityType)");
+        Directory.EnumerateFiles(Path.Combine(RepoRoot(), "deploy"), "*.ps*1", SearchOption.AllDirectories)
+            .Where(f => File.ReadAllText(f).Contains("[string](Get-ItemProperty", StringComparison.Ordinal))
+            .Select(f => Path.GetFileName(f))
+            .Should().BeEmpty("[string] on an IIS attribute gives its type name; use ConvertFrom-CaseBookIisValue");
+    }
+
+    [Fact]
+    public void The_SPN_check_names_the_account_that_decrypts_and_the_setspn_that_fixes_it()
+    {
+        // Upgrade-CaseBook.ps1 and Verify-Install.ps1 warn, never stop, when HTTP/<host> isn't on the account IIS decrypts
+        // Kerberos tickets with: browsers then sign in with NTLM, or fail where the SPN is on another account.
+        var r = Run("""
+            . (Join-Path (Join-Path $deploy 'lib') 'CaseBookKerberos.ps1')
+            $computer = Get-CaseBookTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'false' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $unread = Get-CaseBookTicketAccount -UseKernelMode $null -UseAppPoolCredentials $null -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $pool = Get-CaseBookTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'true' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $userMode = Get-CaseBookTicketAccount -UseKernelMode 'false' -UseAppPoolCredentials 'false' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $builtIn = Get-CaseBookTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'true' -PoolIdentityType 'ApplicationPoolIdentity' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $v = { param($owners, $err) Get-CaseBookSpnVerdict -HostName 'casebook.contoso.com' -Expected $computer -Owners $owners -LookupError $err }
+            ConvertTo-Json -Compress -Depth 4 -InputObject ([ordered]@{
+                hosts = @(Get-CaseBookBindingHostNames @('*:443:CaseBook.Contoso.com', '*:80:casebook.contoso.com', '*:80:', '10.0.0.5:443:10.0.0.5', '*:443:*.contoso.com', '[::1]:80:[::1]'))
+                accounts = @($computer.Account, $unread.Account, $pool.Account, $userMode.Account, $builtIn.Account)
+                sams = @($computer.Sam, $pool.Sam)
+                ok = & $v @('WEB01$') $null
+                missing = & $v @() $null
+                elsewhere = & $v @('svc-other$') $null
+                duplicate = & $v @('WEB01$', 'svc-other$') $null
+                unknown = & $v @() 'The server is not operational.'
+            })
+            """);
+        r.GetProperty("hosts").EnumerateArray().Select(h => h.GetString()).Should().Equal("casebook.contoso.com");
+        r.GetProperty("accounts").EnumerateArray().Select(a => a.GetString()).Should().Equal(
+            @"CONTOSO\WEB01$", @"CONTOSO\WEB01$", @"CONTOSO\svc-casebook$", @"CONTOSO\svc-casebook$", @"CONTOSO\WEB01$");
+        r.GetProperty("sams").EnumerateArray().Select(a => a.GetString()).Should().Equal("WEB01$", "svc-casebook$");
+
+        string State(string name) => r.GetProperty(name).GetProperty("State").GetString()!;
+        string Fix(string name) => r.GetProperty(name).GetProperty("Fix").GetString() ?? "";
+        State("ok").Should().Be("ok");
+        r.GetProperty("ok").GetProperty("Fix").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        State("missing").Should().Be("missing");
+        Fix("missing").Should().Contain(@"setspn -S HTTP/casebook.contoso.com CONTOSO\WEB01$");
+        State("elsewhere").Should().Be("elsewhere");
+        Fix("elsewhere").Should().Contain("setspn -D HTTP/casebook.contoso.com svc-other$").And.Contain(@"setspn -S HTTP/casebook.contoso.com CONTOSO\WEB01$");
+        State("duplicate").Should().Be("duplicate");
+        Fix("duplicate").Should().Contain("setspn -D HTTP/casebook.contoso.com svc-other$").And.NotContain("-D HTTP/casebook.contoso.com WEB01$");
+        State("unknown").Should().Be("unknown");
+        Fix("unknown").Should().Contain("setspn -Q HTTP/casebook.contoso.com");
+
+        File.ReadAllText(Path.Combine(DeployDir, "Upgrade-CaseBook.ps1")).Should()
+            .Contain(@"lib\CaseBookKerberos.ps1").And.Contain("Test-CaseBookKerberosSpns -SiteName $SiteName");
+        File.ReadAllText(Path.Combine(DeployDir, "Verify-Install.ps1")).Should()
+            .Contain(@"lib\CaseBookKerberos.ps1").And.Contain("Test-CaseBookKerberosSpns -SiteName $kerberosSite");
+    }
+
+    [Fact]
+    public void The_upgrade_exits_0_when_it_succeeds_not_with_robocopys_last_code()
+    {
+        // robocopy's 3 ("files copied") stayed in $LASTEXITCODE and became the process's exit code, so a scheduled task or
+        // pipeline read a successful upgrade as failed. Failures throw, so ending on exit 0 hides none.
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "deploy", "Upgrade-CaseBook.ps1")).TrimEnd();
+        script.Should().EndWith("exit 0");
+        script.Should().MatchRegex(@"& \$bundleScript @pass\s*(#[^\n]*\n\s*)*exit 0", "the hand-over to the bundle's script ends with exit 0");
+        script.Should().MatchRegex(@"Nothing has been changed\.""\s*\n\s*exit 0", "a -WhatIf run ends with exit 0");
+    }
+
+    [Fact]
     public void The_deploy_scripts_are_plain_ascii(/* REV-79 */)
     {
         // Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page, so a non-ASCII character (an em dash) turns

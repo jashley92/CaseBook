@@ -190,6 +190,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Before anything is read or asked for: the install works through the IIS: drive, which PowerShell 7 doesn't have.
+. (Join-Path $PSScriptRoot 'lib\CaseBookIis.ps1')
+Assert-CaseBookWindowsPowerShell 'Install-CaseBook.ps1'
 
 # --- Merge an optional answers file (explicit -Params win; passwords are never read from it) ---
 if ($ConfigFile) {
