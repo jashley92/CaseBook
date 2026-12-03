@@ -129,7 +129,8 @@ public static class ProgramHighlights
         }
         if (Math.Round(hours, 1, MidpointRounding.AwayFromZero) < 24) return $"{Math.Round(hours, 1, MidpointRounding.AwayFromZero).ToString("0.#", Inv)} h";
         var days = Math.Round(hours / 24, 1, MidpointRounding.AwayFromZero);
-        return $"{days.ToString("0.#", Inv)} {(days == 1 ? "day" : "days")}";
+        var shown = days.ToString("0.#", Inv);
+        return $"{shown} {(shown == "1" ? "day" : "days")}";
     }
 
     private static string ClockNoun(SlaClock clock) => clock switch
