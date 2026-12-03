@@ -217,6 +217,7 @@ Scripts are plain files in `wwwroot/js` (the content-security policy forbids inl
 | `entity-graph.js` | vis-network relationship graph; reports dragged positions | Entities tab |
 | `keymap.js` | The one keyboard dispatcher (RD-24): the user's keymap from `Application/Preferences/Keymap.cs` (`imKeymap.configure`), global commands to `CommandPalette`, case commands to `CaseWorkspace` (`registerCase`). Single keys never fire while typing and can all be switched off; `Ctrl+K`, `Esc` and `Ctrl+Enter` are fixed | `CommandPalette`, `CaseWorkspace` |
 | `modal-a11y.js` | Focus trap and focus return for dialogs; `toStart` scrolls the ATT&CK matrix back to its left edge when its columns change | Workspace and admin dialogs, ATT&CK matrix picker |
+| `popout.js` | BUG-726: closes an open popout on Escape anywhere (that Escape is the popout's alone, and focus goes back to its button), a press outside it, or Tab out of it (`Popout` in .NET) | Account menu, Recent activity, the Record's View menu, a case's More on a phone |
 | `paste-drop.js` | Paste a screenshot, drag and drop files | Evidence and timeline tabs |
 | `idle-timeout.js` | Inactivity detection for the idle lock | `IdleGuard` |
 | `motion.js` | Smooth scroll, sticky header, reveal the active tab | Workspace |

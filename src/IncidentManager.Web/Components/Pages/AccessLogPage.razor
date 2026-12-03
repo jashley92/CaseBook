@@ -8,6 +8,7 @@
 @inject IAccessLogService AccessLog
 @inject IncidentManager.Application.Abstractions.IUserDirectory Users
 @inject TimeDisplay TimeDisp
+@inject NavigationManager Nav
 
 <PageTitle>Access log</PageTitle>
 
@@ -26,7 +27,7 @@
 <div class="row g-2 align-items-end mb-3">
     <div class="col-6 col-md-3">
         <label class="form-label small mb-0" for="acl-actor">Actor</label>
-        <select id="acl-actor" class="form-select form-select-sm" @bind="_actor" @bind:after="Load">
+        <select id="acl-actor" class="form-select form-select-sm" @bind="_actor" @bind:after="Changed">
             <option value="">Any</option>
             @foreach (var a in _actors)
             {
@@ -36,7 +37,7 @@
     </div>
     <div class="col-6 col-md-2">
         <label class="form-label small mb-0" for="acl-type">Access type</label>
-        <select id="acl-type" class="form-select form-select-sm" @bind="_type" @bind:after="Load">
+        <select id="acl-type" class="form-select form-select-sm" @bind="_type" @bind:after="Changed">
             <option value="">Any</option>
             @foreach (var t in Enum.GetValues<AccessType>())
             {
@@ -46,19 +47,19 @@
     </div>
     <div class="col-6 col-md-2">
         <label class="form-label small mb-0" for="acl-case">Case #</label>
-        <input id="acl-case" class="form-control form-control-sm" @bind="_caseNumber" @bind:after="Load" @bind:event="onchange" placeholder="e.g. 2026-01_…" />
+        <input id="acl-case" class="form-control form-control-sm" @bind="_caseNumber" @bind:after="Changed" @bind:event="onchange" placeholder="e.g. 2026-01_…" />
     </div>
     <div class="col-6 col-md-2">
         <label class="form-label small mb-0" for="acl-from">From (UTC)</label>
-        <DateInput Past="true" id="acl-from" class="form-control form-control-sm" @bind-Value="_from" @bind-Value:after="Load" />
+        <DateInput Past="true" id="acl-from" class="form-control form-control-sm" @bind-Value="_from" @bind-Value:after="Changed" />
     </div>
     <div class="col-6 col-md-2">
         <label class="form-label small mb-0" for="acl-to">To (UTC)</label>
-        <DateInput Past="true" id="acl-to" class="form-control form-control-sm" @bind-Value="_to" @bind-Value:after="Load" />
+        <DateInput Past="true" id="acl-to" class="form-control form-control-sm" @bind-Value="_to" @bind-Value:after="Changed" />
     </div>
     <div class="col-6 col-md-1">
         <div class="form-check mt-4">
-            <input class="form-check-input" type="checkbox" id="restrictedOnly" @bind="_restrictedOnly" @bind:after="Load" />
+            <input class="form-check-input" type="checkbox" id="restrictedOnly" @bind="_restrictedOnly" @bind:after="Changed" />
             <label class="form-check-label small" for="restrictedOnly">Restricted</label>
         </div>
     </div>
@@ -84,7 +85,7 @@ else if (_rows.Count == 0)
 else
 {
     @* UX-61: fifty sessions a page under the shared table's sticky header (all 500 on one page were 6,900px). *@
-    <DataTable TItem="IncidentManager.Domain.Entities.CaseAccessEvent" Items="_rows" PageSize="50" Label="Sessions">
+    <DataTable TItem="IncidentManager.Domain.Entities.CaseAccessEvent" Items="_rows" PageSize="50" Label="Sessions" PageKey="page">
         <Header><th>Actor</th><th>Type</th><th>Case</th><th>Target</th><th class="text-end">Count</th><th>First seen (@TimeDisp.Label)</th><th>Last seen (@TimeDisp.Label)</th></Header>
         <Row Context="r">
                     <td>@Users.DisplayFor(r.ActorUserId)</td>
@@ -119,10 +120,46 @@ else
     private CancellationTokenSource? _cts;
     private int _seq;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => _actors = (await AccessLog.ActorsAsync()).ToList();
+
+    // BUG-724: the access type, case, days and Restricted are kept in the address, with the table's page, so Back, a
+    // reload or a copied link shows the sessions as they were left. The actor is picked on the page and stays out of the
+    // address, as on the Integrity page (never a person in the page's own address).
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "case")] public string? CaseRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "restricted")] public string? RestrictedRaw { get; set; }
+    private (string?, string?, string?, string?, string?)? _read;
+
+    protected override async Task OnParametersSetAsync()
     {
-        _actors = (await AccessLog.ActorsAsync()).ToList();
+        var address = (TypeRaw, CaseRaw, FromRaw, ToRaw, RestrictedRaw);
+        if (_read == address) return;
+        _read = address;
+        _type = EnumNames.OrNull<AccessType>(TypeRaw)?.ToString() ?? "";   // BUG-592: a name only
+        _caseNumber = string.IsNullOrWhiteSpace(CaseRaw) ? null : CaseRaw.Trim();
+        _from = PageAddress.ReadDay(FromRaw);
+        _to = PageAddress.ReadDay(ToRaw);
+        _restrictedOnly = QueryValue.Flag(RestrictedRaw);
         await Load();
+    }
+
+    // BUG-724: a filter is written to the address in place (back to the table's first page), and the sessions load as it
+    // arrives; the actor, not in the address, loads here.
+    private async Task Changed()
+    {
+        var values = new Dictionary<string, object?>
+        {
+            ["type"] = string.IsNullOrEmpty(_type) ? null : _type,
+            ["case"] = string.IsNullOrWhiteSpace(_caseNumber) ? null : _caseNumber.Trim(),
+            ["from"] = PageAddress.Day(_from),
+            ["to"] = PageAddress.Day(_to),
+            ["restricted"] = _restrictedOnly ? "true" : null,
+        };
+        PageAddress.Remember(Nav, new Dictionary<string, object?>(values) { ["page"] = null });
+        var address = ((string?)values["type"], (string?)values["case"], (string?)values["from"], (string?)values["to"], (string?)values["restricted"]);
+        if (address == _read) await Load();   // the address's filters are as they were (the actor changed): no reload follows
     }
 
     private AccessLogFilter BuildFilter() => new()

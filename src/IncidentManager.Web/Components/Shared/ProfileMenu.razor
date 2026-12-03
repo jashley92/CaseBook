@@ -4,13 +4,13 @@
 @inject NavigationManager Nav
 @inject IncidentManager.Web.Services.CommandPaletteController Palette
 @inject IncidentManager.Web.Services.UnsavedEdits Edits
-@implements IDisposable
+@implements IAsyncDisposable
 
 @* Top-bar account menu (U-21): initials avatar + dropdown showing identity, roles, the theme
    toggle (folded in from the old standalone button), and an About panel. Mirrors the
    NotificationBell dropdown pattern (button + backdrop + panel), CSP-safe and theme-aware. *@
-<div class="profile">
-    <button type="button" class="profile-btn" @onclick="Toggle"
+<div class="profile" @ref="_holder">
+    <button type="button" class="profile-btn" @ref="_button" @onclick="Toggle"
             title="@DisplayName" aria-haspopup="true" aria-expanded="@Ui.Aria(_open)" aria-label="Account menu">
         <span class="profile-avatar" aria-hidden="true">@Initials</span>
     </button>
@@ -276,8 +276,19 @@
         GoToTourStep(_open ? 1 : 0);
     }
 
+    // BUG-726: the open menu closes on Escape anywhere, a click outside it or Tab out of it.
+    private ElementReference _holder, _button;
+    private Popout? _popout;
+
+    private Task Dismissed()
+    {
+        Close();
+        return InvokeAsync(StateHasChanged);
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await (_popout ??= new Popout(JS, Dismissed)).FollowAsync(_open, _holder, _button);
         if (_focusTimeNotice && _timeNotice) await FocusQuietly(_timeNoticeOk);
         _focusTimeNotice = false;
         if (!_focusTour || _tour is null) return;
@@ -340,7 +351,11 @@
         if (e.Key == "Escape") EndTour();
     }
 
-    public void Dispose() => Palette.DismissRequested -= OnDismiss;
+    public async ValueTask DisposeAsync()
+    {
+        Palette.DismissRequested -= OnDismiss;
+        if (_popout is not null) await _popout.DisposeAsync();
+    }
 
     protected override void OnInitialized()
     {

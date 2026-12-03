@@ -79,8 +79,8 @@
     {
         @* UX-55: Filter, how times are shown and the order behind one View button, so the lenses, View and Add fit one row
            beside the rail (they took two). Pressed while the view isn't the default, so a filter or T+ is never hidden. *@
-        <div class="tl-viewmenu" @onkeydown="ViewMenuKey">
-            <button type="button" class="btn btn-sm @(ViewCustomised ? "btn-secondary" : "btn-outline-secondary")"
+        <div class="tl-viewmenu" @ref="_viewMenuHolder">
+            <button type="button" @ref="_viewMenuButton" class="btn btn-sm @(ViewCustomised ? "btn-secondary" : "btn-outline-secondary")"
                     aria-expanded="@Ui.Aria(_viewMenu)" aria-controls="tl-viewmenu" @onclick="() => _viewMenu = !_viewMenu"
                     title="Filter, clock or T+, and order">
                 <span class="bi bi-sliders" aria-hidden="true"></span> View@(FilterCount > 0 ? $" ({FilterCount})" : "")
@@ -1212,9 +1212,14 @@ else
     private bool _viewMenu;
     private bool ViewCustomised => FiltersActive || _tPlus || _tlOldestFirst;
 
-    private void ViewMenuKey(KeyboardEventArgs e)
+    // BUG-726: it closes on Escape anywhere (it heard Escape only with focus inside it), a click outside it, or Tab out.
+    private ElementReference _viewMenuHolder, _viewMenuButton;
+    private Popout? _viewMenuPopout;
+
+    private Task ViewMenuDismissed()
     {
-        if (e.Key == "Escape") _viewMenu = false;
+        _viewMenu = false;
+        return InvokeAsync(StateHasChanged);
     }
 
     private bool _composerOpen;
@@ -1534,6 +1539,7 @@ else
         {
             try { await JS.InvokeVoidAsync("imMotion.watchTimelineToolbar", "tl-toolbar"); } catch (JSException) { /* cosmetic */ }
         }
+        await (_viewMenuPopout ??= new Popout(JS, ViewMenuDismissed)).FollowAsync(_viewMenu, _viewMenuHolder, _viewMenuButton);
         if (_undockAfterRender)
         {
             _undockAfterRender = false;
@@ -3635,6 +3641,7 @@ else
         Disposed = true;
         Edits.Forget(this);
         await JS.StopAsync("imMotion.unwatchTimelineToolbar");
+        if (_viewMenuPopout is not null) await _viewMenuPopout.DisposeAsync();
         _mentionLoad.Invalidate();
         await StashDraft();
         foreach (var id in _mdEditors)
