@@ -186,12 +186,13 @@ function unstyledInPage() {
   return [...found].map(([cls, at]) => ({ cls, at }));
 }
 
-/** Spaces every letter and word out by .1em (a constructed sheet: the CSP blocks a <style> tag), or takes it off. */
+/** Sets the text in a wide face (Verdana, else DejaVu Sans) and spaces it out, or takes that off. A constructed sheet: the
+    CSP blocks a <style> tag. The icon font is left alone. */
 function widenLetters(on) {
   if (!on) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => !s.imWide); return; }
   const sheet = new CSSStyleSheet();
   sheet.imWide = true;
-  sheet.replaceSync('body * { letter-spacing: 0.1em !important; word-spacing: 0.1em !important; }');
+  sheet.replaceSync('body *:not(.bi):not([class^="bi-"]) { font-family: Verdana, "DejaVu Sans", sans-serif !important; letter-spacing: 0.05em !important; word-spacing: 0.1em !important; }');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
