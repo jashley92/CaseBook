@@ -118,6 +118,13 @@ h1:focus {
     outline: none;
 }
 
+/* WCAG 2.5.8: a disclosure's summary is a target, 24px tall at least (a small one was 21px). */
+summary { min-height: 1.5rem; }
+/* A box that scrolls with nothing focusable in it takes focus so the keyboard can scroll it (js/scrollers.js). */
+[data-im-scroller]:focus-visible { outline: 2px solid var(--im-accent-strong); outline-offset: 2px; }
+
+
+
 .valid.modified:not([type=checkbox]) {
     outline: 1px solid #26b050;
 }
@@ -230,7 +237,9 @@ h1:focus {
        in use (12px = 0.75rem, etc.), so adopting them is a no-visual-change refactor. New work should
        reach for these instead of ad-hoc px/rem so density and elevation stay consistent. Breakpoints
        cannot be var()-driven in @media, so the canonical set lives as a documented convention (see
-       docs/STYLE-GUIDE.md): 641px (sidebar), 720px (tile grid), 980px (wide split). */
+       docs/STYLE-GUIDE.md): 641px (sidebar), 720px (tile grid), 980px (wide split). Each is written as a pair that
+       meets without a gap or an overlap, (min-width: Npx) and (max-width: N-0.02px) (641px and 640.98px), so a zoomed
+       window's fractional width gets one layout, never half of each. */
     --im-space-1: 0.25rem;   /* 4px  */
     --im-space-2: 0.5rem;    /* 8px  */
     --im-space-3: 0.75rem;   /* 12px */
@@ -267,6 +276,65 @@ h1:focus {
     --im-row-h: 2.5rem;       /* list rows: comfortable 40px; compact below */
     --im-topbar-h: 3.5rem;    /* the sticky top bar, which sticky table headers sit under */
 
+    /* Motion: every transition and animation takes its time and its curve from here (DesignTokenGuardTests). Something
+       that moves (slides, grows, pulses, fades in or out) uses an --im-move-* time, which is the duration times
+       --im-motion: the one reduced-motion switch, 0 under prefers-reduced-motion (the block after this one), so it
+       stops. A colour change on hover, and a wash that tells you something arrived, keep their --im-dur-* time. */
+    --im-motion: 1;
+    --im-dur-fast: 120ms;      /* hover and focus colours, a small reveal */
+    --im-dur-base: 150ms;      /* a tab, panel or dialog coming in */
+    --im-dur-panel: 200ms;     /* columns sliding, the new-items pill */
+    --im-dur-enter: 420ms;     /* a row arriving, a count bumping */
+    --im-dur-fill: 500ms;      /* a meter filling */
+    --im-dur-linger: 1.2s;     /* a highlight letting go */
+    --im-dur-loop: 1.3s;       /* the loading shimmer */
+    --im-dur-pulse: 1.5s;      /* a live dot's pulse */
+    --im-dur-attention: 2.6s;  /* the wash on a row you were sent to */
+    --im-dur-flash: 3.6s;      /* the wash on something another analyst just added */
+    --im-dur-spin: .8s;        /* the reconnect spinner (slower, not stopped, under reduced motion) */
+    --im-ease: ease;
+    --im-ease-out: ease-out;
+    --im-ease-in-out: ease-in-out;
+    --im-ease-linear: linear;                        /* a spinner's even turn */
+    --im-ease-expo: cubic-bezier(0.16, 1, 0.3, 1);   /* entrances that land softly */
+    --im-ease-fill: cubic-bezier(.2, .8, .2, 1);     /* a bar filling to its value */
+    --im-ease-flash: ease-out;                       /* stepped under reduced motion: the news stays, the fade goes */
+    --im-move-fast: calc(var(--im-dur-fast) * var(--im-motion));
+    --im-move-base: calc(var(--im-dur-base) * var(--im-motion));
+    --im-move-panel: calc(var(--im-dur-panel) * var(--im-motion));
+    --im-move-enter: calc(var(--im-dur-enter) * var(--im-motion));
+    --im-move-fill: calc(var(--im-dur-fill) * var(--im-motion));
+    --im-move-linger: calc(var(--im-dur-linger) * var(--im-motion));
+    --im-move-loop: calc(var(--im-dur-loop) * var(--im-motion));
+    --im-move-pulse: calc(var(--im-dur-pulse) * var(--im-motion));
+    --im-scroll: smooth;
+
+    /* Stacking: every layer over the page, lowest first, at the numbers they had. Small numbers inside one component
+       (a sticky table heading over its own rows) stay local. Bootstrap's dropdowns (1000), modals (1055) and tooltips
+       (1080) sit among these. */
+    --im-z-sticky: 20;           /* the case's sticky header, the beside pane, a sticky save bar */
+    --im-z-sticky-tip: 25;       /* a label that hangs below the sticky header */
+    --im-z-float: 30;            /* an in-page suggestion list, the phone's tab bar */
+    --im-z-drawer: 40;           /* a side drawer under the top bar */
+    --im-z-error-bar: 1000;      /* Blazor's "something went wrong" bar */
+    --im-z-topbar: 1020;
+    --im-z-fab: 1030;            /* a floating button or pill over the page */
+    --im-z-scrim: 1040;          /* behind a docked panel or a popover */
+    --im-z-popover: 1041;
+    --im-z-panel: 1045;          /* a docked side panel */
+    --im-z-menu: 1080;           /* type-ahead menus, toasts */
+    --im-z-picker-scrim: 1085;   /* the ATT&CK matrix, over a dialog */
+    --im-z-picker: 1086;
+    --im-z-flyout-scrim: 1090;   /* the bell's and the profile's panels */
+    --im-z-flyout: 1091;
+    --im-z-tour: 1092;
+    --im-z-palette-scrim: 1200;
+    --im-z-palette: 1201;
+    --im-z-palette-help: 1203;
+    --im-z-overlay: 2000;        /* the editor's mention menu, the session-lost screen */
+    --im-z-lock: 2100;           /* the idle lock */
+    --im-z-skip: 3000;           /* the skip link, over everything */
+
     --im-font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --im-font-data: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, "SFMono-Regular", Menlo, monospace;
     --bs-body-font-family: var(--im-font-ui);
@@ -294,6 +362,18 @@ h1:focus {
     --bs-secondary-bg: #ece9e2;
     --bs-border-color: var(--im-border);
     --bs-emphasis-color: #000000;
+}
+
+/* The one reduced-motion switch (see Motion above): nothing slides, grows, pulses or fades in; an arrival's wash steps
+   rather than fades; the reconnect spinner turns slowly; scrolling jumps. Nothing else in the stylesheets asks for
+   prefers-reduced-motion (DesignTokenGuardTests). */
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --im-motion: 0;
+        --im-ease-flash: steps(4, end);
+        --im-dur-spin: 2s;
+        --im-scroll: auto;
+    }
 }
 
 [data-bs-theme="dark"] {
@@ -371,7 +451,7 @@ h1:focus {
     position: fixed;
     top: 0.5rem;
     left: 0.5rem;
-    z-index: 3000;
+    z-index: var(--im-z-skip);
     padding: 0.5rem 0.9rem;
     background: var(--im-surface);
     color: var(--im-text);
@@ -379,7 +459,7 @@ h1:focus {
     border-radius: var(--im-radius);
     box-shadow: var(--im-shadow-sm);
     transform: translateY(-150%);
-    transition: transform 120ms ease-out;
+    transition: transform var(--im-move-fast) var(--im-ease-out);
 }
 .im-skip-link:not(:focus) {
     /* keep it in the tab order but visually removed until focused */
@@ -393,9 +473,6 @@ h1:focus {
     transform: translateY(0);
     outline: none;
     box-shadow: 0 0 0 0.2rem var(--im-focus), 0 0.4rem 1rem rgba(0, 0, 0, 0.18);
-}
-@media (prefers-reduced-motion: reduce) {
-    .im-skip-link { transition: none; }
 }
 
 /* Soft tinted status badges — one base + semantic modifiers, token-driven. */
@@ -463,7 +540,10 @@ h1:focus {
 }
 /* HR-13: a technique only on the attack chain (not tagged): dashed, so it reads as derived. */
 .im-chip-tac.im-chip-derived { border-style: dashed; }
-.im-chip-tac .im-chip-role { color: color-mix(in srgb, var(--tac, var(--bs-secondary-color)) 75%, var(--bs-secondary-color)); }
+/* The tactic's hue, mixed into the text colour so it reads at AA on the chip's tint in both themes (the tactic colours
+   alone go as low as 1.8:1). A link in a chip (a technique's ATT&CK page) takes the text colour, underlined. */
+.im-chip-tac .im-chip-role { color: color-mix(in srgb, var(--tac, var(--bs-secondary-color)) 40%, var(--im-text)); }
+.im-chip-tac a { color: var(--im-text); text-decoration: underline; }
 
 /* Low-chrome sections (heading + content, no card border) for secondary content. Token-driven, theme-aware. */
 .im-sec { margin-bottom: 1.25rem; }
@@ -487,7 +567,7 @@ h1:focus {
 /* Inline @mention autocomplete for the discussion composer (markdown-editor.js appends it to <body>,
    caret-anchored, so it must float above everything and read in both themes). */
 .cm-mention-menu {
-    position: absolute; z-index: 2000; min-width: 12rem; max-height: 14rem; overflow-y: auto;
+    position: absolute; z-index: var(--im-z-overlay); min-width: 12rem; max-height: 14rem; overflow-y: auto;
     max-width: min(32rem, calc(100vw - 2rem));   /* BUG-411: a long IOC can't widen the page */
     background: var(--bs-body-bg); border: 1px solid var(--bs-border-color);
     border-radius: var(--im-radius); box-shadow: var(--im-shadow); padding: .25rem;
@@ -532,7 +612,7 @@ h1:focus {
 .im-entity-tag .bi, .im-evidence-tag .bi { margin-right: .28em; }
 
 /* Brief highlight of an entity row deep-linked from a "#" tag chip (PROD: entity tagging). */
-.im-focus-row { animation: im-focus-pulse 2.6s ease-out 1; }
+.im-focus-row { animation: im-focus-pulse var(--im-dur-attention) var(--im-ease-out) 1; }
 @keyframes im-focus-pulse {
     0%, 12% { background: color-mix(in srgb, var(--bs-info) 22%, transparent); }
     100% { background: transparent; }
@@ -541,7 +621,7 @@ h1:focus {
 /* MITRE ATT&CK technique picker (AttackTechniquePicker) — type-ahead dropdown over the embedded
    v19.1 catalogue. Panel + rows are token-driven so they read in both themes and over a modal. */
 .atk-menu {
-    position: absolute; z-index: 1080; top: calc(100% + 2px); left: 0; right: 0;
+    position: absolute; z-index: var(--im-z-menu); top: calc(100% + 2px); left: 0; right: 0;
     max-height: 17rem; overflow-y: auto;
     background: var(--bs-body-bg);
     border: 1px solid var(--bs-border-color);
@@ -563,9 +643,9 @@ h1:focus {
 
 /* Visual ATT&CK matrix picker (AttackMatrixPicker) — tactics as columns, techniques beneath, subs
    collapsible; near-fullscreen over the workspace. Token-driven + per-column tactic accent (--tac). */
-.atkm-backdrop { position: fixed; inset: 0; background: var(--im-scrim); z-index: 1085; }
+.atkm-backdrop { position: fixed; inset: 0; background: var(--im-scrim); z-index: var(--im-z-picker-scrim); }
 .atkm-panel {
-    position: fixed; inset: 3vh 2vw; z-index: 1086;
+    position: fixed; inset: 3vh 2vw; z-index: var(--im-z-picker);
     display: flex; flex-direction: column;
     background: var(--bs-body-bg); color: var(--bs-body-color);
     border: 1px solid var(--bs-border-color); border-radius: var(--im-radius-lg);
@@ -579,15 +659,15 @@ h1:focus {
 
 .atkm-filterline { padding: .35rem 1rem; border-bottom: 1px solid var(--bs-border-color); }
 /* Columns are spaced by margin, not gap, so a folded one takes no space at all. */
-.atkm-grid { flex: 1 1 auto; display: flex; overflow: auto; padding: .75rem .25rem .75rem .75rem; align-items: flex-start; scroll-behavior: smooth; }
+.atkm-grid { flex: 1 1 auto; display: flex; overflow: auto; padding: .75rem .25rem .75rem .75rem; align-items: flex-start; scroll-behavior: var(--im-scroll); }
 .atkm-col { flex: 0 0 15rem; margin-right: .5rem; display: flex; flex-direction: column; border: 1px solid var(--bs-border-color); border-radius: var(--im-radius); overflow: hidden; background: var(--bs-body-bg);
-    transition: flex-basis 180ms ease-out, margin-right 180ms ease-out, border-width 180ms ease-out, opacity 180ms ease-out; }
+    transition: flex-basis var(--im-move-panel) var(--im-ease-out), margin-right var(--im-move-panel) var(--im-ease-out),
+        border-width var(--im-move-panel) var(--im-ease-out), opacity var(--im-move-panel) var(--im-ease-out); }
 /* A tactic with no match while filtering fades and folds its width to nothing; its content keeps its width meanwhile,
    clipped rather than squeezed. */
 .atkm-col-hidden { flex-basis: 0; margin-right: 0; border-width: 0; opacity: 0; pointer-events: none; }
 .atkm-col > .atkm-colhead, .atkm-col > .atkm-cells { min-width: calc(15rem - 2px); }
 .atkm-nomatch { flex: 1 0 100%; margin-right: .5rem; padding: 2rem 1rem; text-align: center; color: var(--bs-secondary-color); }
-@media (prefers-reduced-motion: reduce) { .atkm-col { transition: none; } .atkm-grid { scroll-behavior: auto; } }
 .atkm-colhead {
     position: sticky; top: 0; z-index: 2;
     display: flex; align-items: center; gap: .4rem;
@@ -632,13 +712,16 @@ h1:focus {
    how many cases saw the technique (--heat, 18–85% of the tactic colour over the page background). */
 .atkh-grid { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .5rem; align-items: flex-start; contain: inline-size; } /* scrolls in the card, never widens the page */
 .atkh-col { flex: 0 0 11.5rem; display: flex; flex-direction: column; border: 1px solid var(--bs-border-color); border-radius: var(--im-radius); overflow: hidden; background: var(--bs-body-bg); }
-.atkh-col-none { opacity: .6; }
+/* A tactic no case reached: a plain head, no tactic colour (it was faded with opacity, which took its words under AA). */
+.atkh-col-none .atkh-colhead { background: var(--bs-body-bg); border-bottom-color: var(--im-border); color: var(--im-text-muted); }
 .atkh-colhead {
     display: flex; align-items: center; gap: .35rem; padding: .4rem .5rem; font-size: var(--im-text-xs); font-weight: 600;
     background: color-mix(in srgb, var(--tac) 16%, var(--bs-body-bg)); border-bottom: 2px solid var(--tac);
 }
 .atkh-colname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.atkh-colcount { margin-left: auto; font-size: var(--im-text-xs); background: var(--tac); color: #fff; border-radius: 999px; padding: 0 .4rem; }
+.atkh-colcount { margin-left: auto; font-size: var(--im-text-xs); border-radius: 999px; padding: 0 .4rem;
+    background: color-mix(in srgb, var(--tac) 22%, var(--bs-body-bg)); color: color-mix(in srgb, var(--tac) 40%, var(--im-text));
+    border: 1px solid color-mix(in srgb, var(--tac) 55%, transparent); }
 .atkh-cells { display: flex; flex-direction: column; gap: .2rem; padding: .3rem; }
 .atkh-empty { color: var(--bs-secondary-color); font-size: var(--im-text-xs); text-align: center; padding: .4rem 0; font-style: italic; }
 .atkh-cell {
@@ -646,6 +729,8 @@ h1:focus {
     padding: .25rem .35rem; border-radius: var(--im-radius); border: 1px solid transparent; color: var(--bs-body-color);
     background: color-mix(in srgb, var(--tac) var(--heat), var(--bs-body-bg));
 }
+/* Dark: half the shading, so the light words stay 4.5:1 on the hottest cell (at full strength, 2.7:1). */
+[data-bs-theme="dark"] .atkh-cell { background: color-mix(in srgb, var(--tac) calc(var(--heat) * 0.5), var(--bs-body-bg)); }
 .atkh-cell:hover { border-color: var(--tac); }
 .atkh-cell:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: 1px; }
 .atkh-sel { border-color: var(--bs-body-color); box-shadow: inset 0 0 0 1px var(--bs-body-color); }
@@ -661,7 +746,7 @@ h1:focus {
 .gate-req          { font-size: var(--im-text-sm); margin-bottom: .25rem; }
 .gate-req:last-child { margin-bottom: 0; }
 .gate-ok           { color: var(--bs-success-text-emphasis); }
-.gate-bad          { color: var(--bs-danger); }
+.gate-bad          { color: var(--im-danger); }   /* Bootstrap's red is 4.3:1 on the page, 3.7:1 in dark */
 .gate-warn         { color: var(--bs-warning-text-emphasis, #997404); }
 /* Lifecycle phase arc: intake (open, blue) → active response (amber, reusing the severity-medium
    tint) → recovery/review (teal) → closed (green). im-phase-active (neutral) is kept for reuse. */
@@ -713,7 +798,7 @@ h1:focus {
     position: fixed;
     bottom: 1rem;
     right: 1rem;
-    z-index: 1080;
+    z-index: var(--im-z-menu);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -734,7 +819,7 @@ h1:focus {
     border-left: 4px solid var(--bs-secondary);
     box-shadow: var(--im-shadow-sm);
     font-size: var(--im-text-table);
-    animation: toast-in 160ms ease-out;
+    animation: toast-in var(--im-move-base) var(--im-ease-out);
 }
 
 @keyframes toast-in {
@@ -814,14 +899,14 @@ h1:focus {
 .notif-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 1090;
+    z-index: var(--im-z-flyout-scrim);
 }
 
 .notif-panel {
     position: absolute;
     top: calc(100% + 0.5rem);
     right: 0;
-    z-index: 1091;
+    z-index: var(--im-z-flyout);
     width: min(22rem, calc(100vw - 1.5rem));
     max-height: 26rem;
     overflow-y: auto;
@@ -858,7 +943,7 @@ h1:focus {
 .notif-summary { color: var(--bs-body-color); }
 
 .notif-meta { display: flex; min-width: 0; margin-top: 0.15rem; font-size: var(--im-text-xs); color: var(--bs-secondary-color, #6c757d); }
-.notif-caselink { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; color: var(--im-accent, #4f8cff); font-weight: 600; }
+.notif-caselink { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; color: var(--im-accent-text); font-weight: 600; }
 .notif-time { flex: 0 0 auto; }
 .notif-caselink:hover { text-decoration: underline; }
 .notif-sep { margin: 0 0.35rem; }
@@ -890,7 +975,7 @@ h1:focus {
     font-weight: 700;
     letter-spacing: 0.02em;
     user-select: none;
-    transition: box-shadow 0.12s ease;
+    transition: box-shadow var(--im-dur-fast) var(--im-ease);
 }
 .profile-avatar-lg { width: 2.6rem; height: 2.6rem; font-size: var(--im-text-base); flex: 0 0 auto; }
 
@@ -917,24 +1002,21 @@ h1:focus {
 .presence-dot:first-child { margin-left: 0; }
 .presence-more { background: var(--bs-secondary, #6c757d); }
 /* The avatar ring pulses as a one-shot effect when a viewer joins or makes a change (keyed remount in
-   CasePresence.razor replays it): two quick pulses, then rest. Honours prefers-reduced-motion below. */
-.presence-ring { animation: presence-pulse 1.5s ease-out 2; }
+   CasePresence.razor replays it): two quick pulses, then rest. Still under reduced motion (--im-move-pulse). */
+.presence-ring { animation: presence-pulse var(--im-move-pulse) var(--im-ease-out) 2; }
 @keyframes presence-pulse {
     0%   { box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 0 0 0 rgba(13,110,253,.55); }
     70%  { box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 0 0 6px rgba(13,110,253,0); }
     100% { box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 0 0 0 rgba(13,110,253,0); }
 }
-@media (prefers-reduced-motion: reduce) {
-    .presence-ring { animation: none; }
-}
 
-.profile-backdrop { position: fixed; inset: 0; z-index: 1090; }
+.profile-backdrop { position: fixed; inset: 0; z-index: var(--im-z-flyout-scrim); }
 
 .profile-panel {
     position: absolute;
     top: calc(100% + 0.5rem);
     right: 0;
-    z-index: 1091;
+    z-index: var(--im-z-flyout);
     width: min(19rem, calc(100vw - 1.5rem));
     background: var(--bs-body-bg);
     color: var(--bs-body-color);
@@ -1040,7 +1122,7 @@ h1:focus {
    bottom where there's no room beside it), ringing the part of the menu it describes. Above the menu's backdrop. */
 .profile-tour {
     position: absolute;
-    z-index: 1092;
+    z-index: var(--im-z-tour);
     width: min(18rem, calc(100vw - 1.5rem));
     background: var(--bs-body-bg);
     color: var(--bs-body-color);
@@ -1052,7 +1134,7 @@ h1:focus {
 }
 .profile-tour-below { top: calc(100% + 0.5rem); right: 0; }
 .profile-tour-side { top: calc(100% + 0.5rem); right: calc(min(19rem, 100vw - 1.5rem) + 0.75rem); }
-@media (max-width: 47.98rem) {
+@media (max-width: 767.98px) {
     .profile-tour-side { position: fixed; top: auto; left: 0.75rem; right: 0.75rem; bottom: 0.75rem; width: auto; }
 }
 .profile-tour-title { font-weight: 600; margin-bottom: 0.3rem; }
@@ -1070,16 +1152,13 @@ h1:focus {
     background-size: 200% 100%;
     background-repeat: no-repeat;
     border-radius: var(--im-radius);
-    animation: skel-shimmer 1.3s ease-in-out infinite;
+    animation: skel-shimmer var(--im-move-loop) var(--im-ease-in-out) infinite;
 }
 [data-bs-theme="dark"] .skel { --skel-base: rgba(255, 255, 255, 0.06); --skel-hi: rgba(255, 255, 255, 0.13); }
 
 @keyframes skel-shimmer {
     0% { background-position: 200% 0; }
     100% { background-position: -200% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .skel { animation: none; }
 }
 
 .skel-line { height: 0.8rem; }
@@ -1140,7 +1219,7 @@ h1:focus {
     display: flex;
     position: fixed;
     inset: 0;
-    z-index: 2000;
+    z-index: var(--im-z-overlay);
     align-items: center;
     justify-content: center;
     padding: 1rem;
@@ -1181,20 +1260,17 @@ h1:focus {
     border-radius: 50%;
     border: 3px solid color-mix(in srgb, var(--im-accent) 25%, transparent);
     border-top-color: var(--im-accent);
-    animation: reconnect-spin 0.8s linear infinite;
+    animation: reconnect-spin var(--im-dur-spin) var(--im-ease-linear) infinite;
 }
 
 @keyframes reconnect-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-    .reconnect-spinner { animation-duration: 2s; }
-}
 
 /* --- Idle-session warning modal + locked page (F-15) --- */
 .idle-modal {
     display: flex;
     position: fixed;
     inset: 0;
-    z-index: 2100;
+    z-index: var(--im-z-lock);
     align-items: center;
     justify-content: center;
     padding: 1rem;
@@ -1378,9 +1454,9 @@ h1:focus {
 .im-rail-clamp > :last-child { margin-bottom: 0; }
 
 /* INV-11: the entity panel — a side sheet over the current tab. */
-.im-panel-scrim { position: fixed; inset: 0; background: var(--im-scrim); z-index: 1040; }
+.im-panel-scrim { position: fixed; inset: 0; background: var(--im-scrim); z-index: var(--im-z-scrim); }
 .im-entity-panel {
-    position: fixed; top: 0; right: 0; bottom: 0; z-index: 1045;
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--im-z-panel);
     width: min(26rem, 100%);   /* 100vw counts a scrollbar, and would push it off the left edge */
     display: flex; flex-direction: column;
     background: var(--im-surface); color: var(--im-text);
@@ -1450,7 +1526,7 @@ h1:focus {
 .im-brief-summary-h { display: flex; align-items: center; gap: 0.5rem; font-size: var(--im-text-sm); margin-bottom: 0.25rem; }
 .im-brief-summary .md-body > :last-child { margin-bottom: 0; }
 .im-brief-report { font-size: var(--im-text-xs); color: var(--im-text-muted); white-space: nowrap; cursor: help; }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-brief-parts { grid-template-columns: 1fr; gap: 0.1rem; }
     .im-brief-parts dd { margin-bottom: 0.5rem; }
 }
@@ -1470,7 +1546,7 @@ h1:focus {
 .tl-day::after { content: ""; flex: 1; height: 1px; background: var(--bs-border-color, #dee2e6); }
 .tl-day:first-child { margin-top: 0; }
 /* Entry counts on the lens buttons. */
-.tl-count { font-size: 0.72em; opacity: 0.75; margin-left: 0.2rem; font-variant-numeric: tabular-nums; }
+.tl-count { font-size: 0.72em; margin-left: 0.2rem; font-variant-numeric: tabular-nums; }   /* full colour: faded, it was 3.4:1 */
 
 /* INV-06: a DECISION is an analyst entry in the brand gold, with its reasons set out beneath it. */
 .tl-kind-inv.tl-kind-dec { --kind: var(--im-accent-strong); }
@@ -1559,6 +1635,8 @@ h1:focus {
 /* ST-02: a time as stated (a date, a range, or none): italic, so it never reads as a measured clock time. */
 .tl-approx { font-style: italic; }
 .tl-move { display: inline-flex; gap: 0.35rem; }
+.tl-move > .tl-edit { min-width: 24px; min-height: 24px; }   /* WCAG 2.5.8: 24px targets (they were 18px) */
+
 .tl-desc {
     margin-top: 0.1rem;
     color: var(--bs-body-color);
@@ -1772,15 +1850,15 @@ h1:focus {
 .cmdk-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 1200;
+    z-index: var(--im-z-palette-scrim);
     background: rgba(15, 23, 42, 0.38);
-    animation: cmdk-fade 120ms ease-out;
+    animation: cmdk-fade var(--im-move-fast) var(--im-ease-out);
 }
 [data-bs-theme="dark"] .cmdk-backdrop { background: rgba(0, 0, 0, 0.55); }
 
 .cmdk {
     position: fixed;
-    z-index: 1201;
+    z-index: var(--im-z-palette);
     top: 12vh;
     left: 50%;
     transform: translateX(-50%);
@@ -1794,7 +1872,7 @@ h1:focus {
     border-radius: var(--im-radius-lg);
     box-shadow: 0 1.4rem 3rem rgba(0, 0, 0, 0.32);
     overflow: hidden;
-    animation: cmdk-pop 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: cmdk-pop var(--im-move-base) var(--im-ease-expo);
 }
 
 .cmdk-search {
@@ -1848,7 +1926,7 @@ h1:focus {
     border: 1px solid var(--im-border, var(--bs-border-color));
     border-radius: var(--im-radius);
     cursor: text;
-    transition: border-color 0.12s ease, background-color 0.12s ease;
+    transition: border-color var(--im-dur-fast) var(--im-ease), background-color var(--im-dur-fast) var(--im-ease);
 }
 .palette-trigger:hover {
     border-color: var(--im-border-strong, var(--bs-border-color));
@@ -1882,10 +1960,15 @@ h1:focus {
     min-width: 1.4rem;
     text-align: center;
 }
-/* On narrow viewports the pill collapses to just the search glyph so it never crowds the top bar. */
-@media (max-width: 640px) {
+/* On narrow viewports the pill collapses to just the search glyph so it never crowds the top bar. The words stay
+   for screen readers (visually hidden, not display:none): they are the button's only name. */
+@media (max-width: 640.98px) {
     .palette-trigger { max-width: none; width: auto; }
-    .palette-trigger-label, .palette-trigger-kbd { display: none; }
+    .palette-trigger-kbd { display: none; }
+    .palette-trigger-label {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
 }
 
 .cmdk-results { overflow-y: auto; padding: 0.4rem; flex: 1 1 auto; }
@@ -1913,7 +1996,7 @@ h1:focus {
     color: var(--bs-body-color);
     text-align: left;
     cursor: pointer;
-    transition: background-color 0.1s ease, color 0.1s ease;
+    transition: background-color var(--im-dur-fast) var(--im-ease), color var(--im-dur-fast) var(--im-ease);
 }
 .cmdk-item.sel {
     background: var(--im-accent-bg, rgba(255, 207, 49, 0.14));
@@ -1947,7 +2030,7 @@ h1:focus {
 /* Shortcuts cheatsheet (? overlay) */
 .cmdk-help {
     position: fixed;
-    z-index: 1203;
+    z-index: var(--im-z-palette-help);
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
@@ -1959,7 +2042,7 @@ h1:focus {
     border: 1px solid var(--im-border-strong, var(--bs-border-color));
     border-radius: var(--im-radius-lg);
     box-shadow: 0 1.4rem 3rem rgba(0, 0, 0, 0.32);
-    animation: cmdk-pop 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: cmdk-pop var(--im-move-base) var(--im-ease-expo);
 }
 .cmdk-help-head {
     display: flex;
@@ -1975,7 +2058,7 @@ h1:focus {
     cursor: pointer;
     padding: 0.15rem 0.35rem;
     border-radius: var(--im-radius);
-    transition: color 0.1s ease, background-color 0.1s ease;
+    transition: color var(--im-dur-fast) var(--im-ease), background-color var(--im-dur-fast) var(--im-ease);
 }
 .cmdk-help-x:hover { color: var(--bs-body-color); background: var(--im-surface-2, rgba(127, 127, 127, 0.12)); }
 .cmdk-help-list { list-style: none; margin: 0; padding: 0.4rem 0.5rem 0.6rem; }
@@ -2014,11 +2097,11 @@ h1:focus {
 
 /* ============================================================================
    Micro-interactions (U-22): subtle entrances so tab / modal / panel changes
-   don't snap. All honour prefers-reduced-motion below.
+   don't snap. All stop under reduced motion (--im-move-base).
    ============================================================================ */
-.tabbody { animation: im-rise 150ms ease-out; }
-.modal.d-block .modal-content { animation: im-pop 150ms cubic-bezier(0.16, 1, 0.3, 1); }
-.notif-panel, .profile-panel { animation: im-rise 130ms ease-out; }
+.tabbody { animation: im-rise var(--im-move-base) var(--im-ease-out); }
+.modal.d-block .modal-content { animation: im-pop var(--im-move-base) var(--im-ease-expo); }
+.notif-panel, .profile-panel { animation: im-rise var(--im-move-base) var(--im-ease-out); }
 
 @keyframes im-rise {
     from { opacity: 0; transform: translateY(5px); }
@@ -2029,23 +2112,17 @@ h1:focus {
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .cmdk, .cmdk-help, .cmdk-backdrop,
-    .tabbody, .modal.d-block .modal-content, .notif-panel, .profile-panel {
-        animation: none;
-    }
-}
-
 /* ============================================================================
    Live-collaboration motion (U-30): when another analyst adds an item to a case
    you're viewing, the new row/card flashes in the adder's presence colour and
    fades, and the tab it landed on pulses a dot. --flash-hue is set inline per
    item (same hue as the U-01b presence avatars). Uses an inset box-shadow tint
    overlay so the element's own background is never replaced (no end-of-fade
-   flicker), and works on table rows via > td. Honours prefers-reduced-motion.
+   flicker), and works on table rows via > td. Under reduced motion the wash steps rather than fades (--im-ease-flash)
+   and the dot holds still.
    ============================================================================ */
-.im-flash { animation: im-flash 3.6s ease-out; border-radius: var(--im-radius); }
-.im-flash > td { animation: im-flash 3.6s ease-out; }
+.im-flash { animation: im-flash var(--im-dur-flash) var(--im-ease-flash); border-radius: var(--im-radius); }
+.im-flash > td { animation: im-flash var(--im-dur-flash) var(--im-ease-flash); }
 @keyframes im-flash {
     0% {
         box-shadow: inset 3px 0 0 0 hsl(var(--flash-hue, 210) 80% 50%),
@@ -2059,27 +2136,21 @@ h1:focus {
 .tab-newdot {
     display: inline-block; width: 0.5rem; height: 0.5rem; margin-left: 0.35rem;
     border-radius: 50%; background: var(--bs-primary); vertical-align: middle;
-    animation: im-newdot 1.5s ease-in-out infinite;
+    animation: im-newdot var(--im-move-pulse) var(--im-ease-in-out) infinite;
 }
 @keyframes im-newdot {
     0%, 100% { transform: scale(1); opacity: 1; }
     50%      { transform: scale(1.55); opacity: 0.55; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    /* Keep the information (a stepped colour fade + a static dot), drop the movement. */
-    .im-flash, .im-flash > td { animation: im-flash 3.6s steps(4, end); }
-    .tab-newdot { animation: none; }
-}
-
 /* U-32: floating "jump to what just arrived" pill on the timeline. */
 .tl-newpill {
     position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
-    z-index: 1030; display: inline-flex; align-items: center; gap: 0.4rem;
+    z-index: var(--im-z-fab); display: inline-flex; align-items: center; gap: 0.4rem;
     padding: 0.4rem 0.9rem; border: 0; border-radius: 999px;
     background: var(--bs-primary); color: #fff; font-size: var(--im-text-sm); font-weight: 600;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28); cursor: pointer;
-    animation: tl-newpill-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: tl-newpill-in var(--im-move-panel) var(--im-ease-expo);
 }
 .tl-newpill:hover { filter: brightness(1.08); }
 .tl-newpill .bi { font-size: var(--im-text-base); }
@@ -2087,7 +2158,6 @@ h1:focus {
     from { opacity: 0; transform: translate(-50%, 10px); }
     to   { opacity: 1; transform: translate(-50%, 0); }
 }
-@media (prefers-reduced-motion: reduce) { .tl-newpill { animation: none; } }
 
 /* ============================================================================
    U-33: micro-motion polish. Items fade/slide in the moment they first appear
@@ -2096,29 +2166,23 @@ h1:focus {
    safe. When a brand-new item both enters and flashes (a collaborator's add),
    the two animations run together.
    ============================================================================ */
-.im-enter { animation: im-enter 420ms cubic-bezier(0.16, 1, 0.3, 1); }
+.im-enter { animation: im-enter var(--im-move-enter) var(--im-ease-expo); }
 @keyframes im-enter {
     from { opacity: 0; transform: translateY(6px); }
     to   { opacity: 1; transform: none; }
 }
-.im-enter.im-flash { animation: im-enter 420ms cubic-bezier(0.16, 1, 0.3, 1), im-flash 3.6s ease-out; }
+.im-enter.im-flash { animation: im-enter var(--im-move-enter) var(--im-ease-expo), im-flash var(--im-dur-flash) var(--im-ease-flash); }
 
-.im-bump { display: inline-block; animation: im-bump 420ms ease; }
+.im-bump { display: inline-block; animation: im-bump var(--im-move-enter) var(--im-ease); }
 @keyframes im-bump {
     0%   { transform: scale(1); }
     40%  { transform: scale(1.35); }
     100% { transform: scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .im-enter { animation: none; }
-    .im-enter.im-flash { animation: im-flash 3.6s steps(4, end); }
-    .im-bump { animation: none; }
-}
-
 /* U-39: drag-over affordance on the Evidence tab drop zone. A dashed accent outline + subtle tint while
    files are being dragged over the tab; toggled by wwwroot/js/paste-drop.js. */
-#evidence-dropzone { position: relative; border-radius: var(--im-radius); transition: box-shadow 120ms ease, background-color 120ms ease; }
+#evidence-dropzone { position: relative; border-radius: var(--im-radius); transition: box-shadow var(--im-dur-fast) var(--im-ease), background-color var(--im-dur-fast) var(--im-ease); }
 #evidence-dropzone.im-dropping {
     outline: 2px dashed var(--bs-primary);
     outline-offset: 4px;
@@ -2164,7 +2228,7 @@ h1:focus {
 .im-crumbs .bi { margin-right: 4px; }
 /* Phones: the current page's crumb repeats the heading right below it (a long case number took three lines),
    so only the way back stays, as "‹ Cases". */
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-crumbs li:last-child:not(:first-child) { display: none; }
     .im-crumbs li:nth-last-child(2) a::before { content: "\2039"; margin-right: var(--im-space-1); }
 }
@@ -2183,7 +2247,7 @@ h1:focus {
 
 /* One stat tile: a rounded icon chip + value/label. Link variant lifts on hover. */
 .im-stat { display: flex; align-items: center; gap: var(--im-space-3); background: var(--im-surface); border: 1px solid var(--im-border); border-radius: var(--im-radius-lg); padding: 14px var(--im-space-4); color: var(--im-text); text-decoration: none; }
-a.im-stat { transition: border-color .12s ease, transform .12s ease; }
+a.im-stat { transition: border-color var(--im-dur-fast) var(--im-ease), transform var(--im-move-fast) var(--im-ease); }
 a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-1px); }
 .im-stat-ic { width: 40px; height: 40px; border-radius: var(--im-radius-lg); display: grid; place-items: center; font-size: var(--im-text-md); flex: 0 0 auto; }
 .im-stat-value { font-size: var(--im-text-xl); font-weight: 700; line-height: 1; }
@@ -2240,7 +2304,7 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
    ≤640px — the same breakpoint the sidebar collapses at — so desktop table layout is untouched. Making the
    table itself the scroll box (display:block + width:100% + overflow-x) keeps it constrained to the card
    while its columns scroll; nowrap keeps columns readable rather than cramping into unreadable wraps. */
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     /* Every table in a case-workspace tab too (IOCs & entities, Tasks, Report, Audit, …): an analyst on call may be
        on a phone, and these were wider than the screen. */
     .im-table, .tabbody table.table {
@@ -2282,7 +2346,7 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
    .no-print, prints on white whatever the theme, and keeps cards from splitting across pages. */
 @media print {
     .sidebar, .top-row, .im-skip-link, .no-print, #blazor-error-ui, .toast-host { display: none !important; }
-    .page, main, article.content { display: block !important; padding: 0 !important; margin: 0 !important; }
+    .page, .im-main, main.content { display: block !important; padding: 0 !important; margin: 0 !important; }
     body { background: #fff !important; color: #000 !important; }
     .im-card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
     .im-table, .im-table td, .im-table th { color: #000 !important; background: transparent !important; }
@@ -2356,7 +2420,7 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
 .im-case-list .case-title:focus-visible::after { box-shadow: inset 0 0 0 2px var(--im-accent-strong); border-radius: 2px; }
 .im-case-list input, .im-case-list .im-badge[title], .im-case-list .case-above { position: relative; z-index: 1; }
 
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-table.im-case-list { display: block; overflow: visible; white-space: normal; }
     .im-case-list > thead { display: none; }
     .im-case-list > tbody { display: block; }
@@ -2381,7 +2445,7 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
    Case workspace sticky strip (design review P4): tabs pinned under the top bar; a slim identity bar joins
    them once the header has scrolled away (data-stuck, set by imMotion.watchHead).
    ============================================================================ */
-.ws-sticky { position: sticky; top: var(--im-topbar-h); z-index: 20; background: var(--im-bg); }
+.ws-sticky { position: sticky; top: var(--im-topbar-h); z-index: var(--im-z-sticky); background: var(--im-bg); }
 .ws-slim { display: none; align-items: center; gap: .4rem; min-height: 2.5rem; padding: .3rem 0; border-bottom: 1px solid var(--im-border); }
 .ws-sticky[data-stuck] .ws-slim { display: flex; }
 .ws-slim .im-casehead-num { font-size: var(--im-text-sm); font-weight: 600; flex: 0 1 auto; max-width: 18rem; }
@@ -2391,7 +2455,7 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
 .ws-slim .btn { white-space: nowrap; flex-shrink: 0; }
 .ws-slim-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--im-text-sm); }
 .im-workspace-tabs .im-tab-sep { flex: none; width: 1px; align-self: stretch; margin: .45rem .35rem; background: var(--im-border-strong); list-style: none; }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .ws-sticky { top: 0; }
     .ws-slim .im-badge:not(.im-sla-breached):not(.im-sla-atrisk), .ws-slim-title { display: none; }
     .ws-slim .btn { display: none; }
@@ -2441,24 +2505,24 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
 .im-list > tbody > tr.im-row-peek > td { background-color: var(--im-accent-bg); }
 .im-list > tbody > tr.im-row-peek > td:first-child { box-shadow: inset 3px 0 0 var(--im-accent); }
 .im-peek.is-drawer {
-    position: fixed; z-index: 40; right: 0; top: var(--im-topbar-h); bottom: 0; width: min(24rem, 92vw);
+    position: fixed; z-index: var(--im-z-drawer); right: 0; top: var(--im-topbar-h); bottom: 0; width: min(24rem, 92vw);
     max-height: none; border-radius: 0; border-width: 0 0 0 1px; box-shadow: var(--im-shadow-lg);
 }
 .im-peek-open[aria-pressed="true"] { color: var(--im-accent-text); border-color: var(--im-accent-strong); background: var(--im-accent-bg); }
 @media (max-width: 1199.98px) {
     .im-case-list-wrap.has-peek { display: block; }
     .im-peek {
-        position: fixed; z-index: 40; right: 0; top: var(--im-topbar-h); bottom: 0; width: min(24rem, 92vw);
+        position: fixed; z-index: var(--im-z-drawer); right: 0; top: var(--im-topbar-h); bottom: 0; width: min(24rem, 92vw);
         max-height: none; border-radius: 0; border-width: 0 0 0 1px; box-shadow: var(--im-shadow-lg);
     }
 }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-peek-btn, .im-peek-open, .im-peek { display: none !important; }
 }
 
 /* Administration settings: one Save bar per section, pinned to the bottom while anything in it is unsaved. */
 .adm-savebar {
-    position: sticky; bottom: .75rem; z-index: 20;
+    position: sticky; bottom: .75rem; z-index: var(--im-z-sticky);
     display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
     margin-top: 1rem; padding: .6rem .85rem;
     border: 1px solid var(--im-accent-strong); border-radius: var(--im-radius);
@@ -2471,13 +2535,12 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
 .adm-search { position: relative; }
 .adm-search-compact { padding: 0 .75rem .5rem; }
 .adm-search-results {
-    position: absolute; left: 0; right: 0; z-index: 30; margin-top: .25rem; max-height: 22rem; overflow-y: auto;
+    position: absolute; left: 0; right: 0; z-index: var(--im-z-float); margin-top: .25rem; max-height: 22rem; overflow-y: auto;
     box-shadow: var(--im-shadow);
 }
 .adm-search-compact .adm-search-results { left: .75rem; width: 22rem; max-width: calc(100vw - 2rem); }
 .adm-search-results .list-group-item { cursor: pointer; }
-.adm-highlight { outline: 2px solid var(--im-accent-strong); outline-offset: .35rem; border-radius: var(--im-radius); transition: outline-color 1.2s ease; }
-@media (prefers-reduced-motion: reduce) { .adm-highlight { transition: none; } }
+.adm-highlight { outline: 2px solid var(--im-accent-strong); outline-offset: .35rem; border-radius: var(--im-radius); transition: outline-color var(--im-move-linger) var(--im-ease); }
 
 /* ============================================================================
    Cases toolbar (design review P2): count chips that are also filters, then the filter controls, on one
@@ -2504,7 +2567,7 @@ a.im-stat:hover { border-color: var(--im-accent-strong); transform: translateY(-
 .im-filter-chips { margin-bottom: .6rem; }
 .im-views-panel { border: 1px solid var(--im-border); border-radius: var(--im-radius); background: var(--im-surface); padding: .6rem .75rem; margin-bottom: .75rem; }
 .im-views-panel .card { margin-bottom: 0 !important; }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-filter-row { margin-left: 0; width: 100%; }
     .im-filter-row .form-select, .im-filter-search { flex: 1 1 45%; width: auto; }
 }
@@ -2539,13 +2602,13 @@ html[data-density="compact"] { --im-row-h: 2.125rem; }
 .im-list > tbody > tr.im-edge-critical > td:first-child { box-shadow: inset 3px 0 0 var(--im-sev-crit-fg); }
 .im-list > tbody > tr.im-edge-high > td:first-child { box-shadow: inset 3px 0 0 var(--im-sev-high-fg); }
 .im-list > tbody > tr.im-row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--im-accent); }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-list > thead > tr > th { top: 0; }
 }
 
 /* Phones: stat tiles shrink to a dense 2-up strip so the page's real content (the case list, the work
    queue) starts near the top instead of below a screen of tiles. */
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-stat { padding: 10px 12px; gap: var(--im-space-2); }
     .im-stat-ic { display: none; }
     .im-stat-value { font-size: var(--im-text-lg); }
@@ -2564,7 +2627,7 @@ html[data-density="compact"] { --im-row-h: 2.125rem; }
 .im-casehead-line .im-casehead-title { flex: 1 1 16rem; min-width: 0; cursor: pointer; color: var(--im-text-muted); }
 .im-clamp-1 { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .im-casehead-state { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0.35rem 0 0.6rem; font-size: var(--im-text-base); }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     /* FR-58: on a phone the number is one line with an ellipsis (its title has it whole), not broken letter by letter;
        the pencil beside it keeps its place. */
     h1 .im-casehead-num { font-size: var(--im-text-lg); display: inline-block; max-width: calc(100% - 1.75rem); overflow: hidden;
@@ -2576,6 +2639,11 @@ html[data-density="compact"] { --im-row-h: 2.125rem; }
 }
 
 
+/* Bootstrap's red (#dc3545) is 4.0:1 on the paper background and its amber (#ffc107) 1.6:1 on white: the status tokens,
+   which pass AA (4.5:1) on both (the accessibility scan, tools/a11y). Delete buttons follow. */
+.text-danger  { color: var(--im-danger) !important; }
+.text-warning { color: var(--im-warn) !important; }
+.btn-outline-danger { --bs-btn-color: var(--im-danger); --bs-btn-border-color: var(--im-danger); }
 /* Dark theme: Bootstrap's .text-danger / .text-success keep their light-theme hues (#dc3545 / #198754), which
    fall to about 3.4:1 on the dark surfaces. Inline errors and required-field markers use them, so swap in
    Bootstrap's own dark-theme emphasis tones, which pass AA. */
@@ -2619,7 +2687,7 @@ html[data-density="compact"] { --im-row-h: 2.125rem; }
 .im-ov-record { margin-top: 1rem; display: grid; gap: 0.25rem; }
 .im-ov-dl dt { font-weight: 500; font-size: var(--im-text-table); color: var(--im-text-muted); }
 .im-ov-dl dd { margin-bottom: 0.3rem; }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-ov-recent li { grid-template-columns: 1.1rem minmax(0, 1fr); }
     .im-ov-recent-at { grid-column: 1 / -1; }
     .im-ov-recent-at br { display: none; }
@@ -2674,7 +2742,7 @@ html[data-density="compact"] { --im-row-h: 2.125rem; }
 .tl-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
 /* Down a long timeline: Add stays to hand, and the composer it opens pops out on the right as the evidence and entity
    panels do (full height, same edge), but without their scrim: the timeline stays readable and scrollable beside it. */
-.tl-add-fab { display: none; position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1030; border-radius: 999px;
+.tl-add-fab { display: none; position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: var(--im-z-fab); border-radius: 999px;
     padding: 0.5rem 1rem; box-shadow: var(--im-shadow-lg); }
 html[data-tl-away] .tl-add-fab { display: inline-flex; align-items: center; gap: 0.35rem; }
 /* The Tasks tab's add form, the same way: a floating Add once the form has scrolled away, opening the form popped out. */
@@ -2698,7 +2766,7 @@ html[data-task-away]:not([data-task-docked]) :is(.im-nownext, .ws-body) { paddin
 .im-task-due-day, .im-task-due-time { display: block; white-space: nowrap; }
 .im-task-due-time { font-size: var(--im-text-sm); color: var(--im-text-muted); }
 .task-docked-head { display: none; }
-html[data-task-docked] #task-add-form { display: block !important; position: fixed; top: 0; right: 0; bottom: 0; z-index: 1045;
+html[data-task-docked] #task-add-form { display: block !important; position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--im-z-panel);
     width: min(28rem, 100%); overflow-y: auto; border-radius: 0; border: 0; border-left: 1px solid var(--im-border-strong);
     background: var(--im-surface); box-shadow: var(--im-shadow-lg); }
 html[data-task-docked] .task-docked-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
@@ -2719,7 +2787,7 @@ html[data-task-docked] .task-add-actions .btn { width: auto !important; white-sp
 @container tlcomposer (max-width: 26rem) {
     #timeline-dropzone .row > [class*="col-md-"] { width: 100%; }
 }
-html[data-tl-docked] #timeline-dropzone:not(.d-none) { position: fixed; top: 0; right: 0; bottom: 0; z-index: 1045;
+html[data-tl-docked] #timeline-dropzone:not(.d-none) { position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--im-z-panel);
     width: min(34rem, 100%); margin: 0 !important; overflow-y: auto; border-radius: 0; border: 0;
     border-left: 1px solid var(--im-border-strong); background: var(--im-surface); box-shadow: var(--im-shadow-lg); }
 html[data-tl-docked] #timeline-dropzone > .card-body { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
@@ -2756,9 +2824,13 @@ html[data-tl-docked] .tl-composer-actions { position: sticky; bottom: 0; z-index
     padding: 0.6rem var(--bs-card-spacer-x, 1rem); border-top: 1px solid var(--im-border); }
 
 .tl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: -0.25rem 0 0.75rem; }
-.killchain-strip { display: flex; align-items: baseline; gap: 0.75rem; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--im-text); text-align: left; }
+.killchain-strip { display: flex; align-items: baseline; gap: 0.25rem 0.75rem; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--im-text); text-align: left; }
 .killchain-wrap:not(.killchain-collapsed) .killchain-strip { margin-bottom: 0.35rem; }
+/* Folded it stays one line; on a narrow column the title and count alone are wider than that, so Show/Hide drops below. */
+@media (max-width: 767.98px) { .killchain-strip { flex-wrap: wrap; } }
 .killchain-strip-tactics { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* Each step's tactic in its hue, mixed into the text colour: 5:1 or better in both themes (the hue alone, 1.5:1). */
+.killchain-tac { color: color-mix(in srgb, var(--tac) 45%, var(--im-text)); }
 .killchain-strip-toggle { color: var(--im-accent-text); }
 .killchain-strip:hover .killchain-strip-toggle { text-decoration: underline; }
 .killchain-strip:focus-visible { outline: none; box-shadow: 0 0 0 .2rem var(--im-focus); border-radius: var(--bs-border-radius); }
@@ -2782,16 +2854,15 @@ button.im-phase-seg { cursor: pointer; }
 .im-phase-seg.done { background: var(--im-phase-closed-fg); opacity: .7; }
 .im-phase-seg.cur { background: var(--im-phase-open-fg); }
 /* Above the sticky tab bar under it (.ws-sticky, z-index 20), which otherwise covers the label's lower half. */
-.im-phase-seg::after { content: attr(data-name); position: absolute; top: calc(100% + 6px); left: 50%; z-index: 25;
+.im-phase-seg::after { content: attr(data-name); position: absolute; top: calc(100% + 6px); left: 50%; z-index: var(--im-z-sticky-tip);
           transform: translateX(-50%); padding: .14rem .5rem; border-radius: 999px; font-size: var(--im-text-xs); font-weight: 600;
-          line-height: 1.2; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s ease;
+          line-height: 1.2; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--im-move-fast) var(--im-ease);
           background: var(--im-phase-active-bg); color: var(--im-phase-active-fg); box-shadow: 0 0 0 1px var(--im-phase-active-bd); }
 .im-phase-seg.done::after { background: var(--im-phase-closed-bg); color: var(--im-phase-closed-fg); box-shadow: 0 0 0 1px var(--im-phase-closed-bd); }
 .im-phase-seg.cur::after { background: var(--im-phase-open-bg); color: var(--im-phase-open-fg); box-shadow: 0 0 0 1px var(--im-phase-open-bd); }
 .im-phase-seg:hover, .im-phase-seg:focus-visible { opacity: 1; }
 .im-phase-seg:hover::after, .im-phase-seg:focus-visible::after { opacity: 1; }
 .im-phase-seg:focus-visible { box-shadow: 0 0 0 .2rem var(--im-focus); }
-@media (prefers-reduced-motion: reduce) { .im-phase-seg::after { transition: none; } }
 .im-phasebar-name { border: 0; background: none; padding: 0; color: var(--im-text); font-weight: 700; }
 .im-phasebar-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .im-phasebar-step { font-size: var(--im-text-xs); color: var(--im-text-muted); }
@@ -2811,7 +2882,7 @@ button.im-phase-seg { cursor: pointer; }
 /* Without the side panel the tabs share the width with nothing else, but laptops still need a little less padding. */
 @media (max-width: 1399.98px) { .nav-tabs.im-workspace-tabs .nav-link { padding-inline: .68rem; } }
 .im-tab-why { font-size: var(--im-text-xs); font-weight: 600; color: var(--im-accent-text); background: var(--im-accent-bg); border-radius: var(--im-radius); padding: 0 .3rem; margin-left: .35rem; }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-phasebar-segs, .im-phasebar-step { display: none; }
 }
 
@@ -2939,7 +3010,7 @@ a.im-evidence-tag:hover { border-color: var(--im-border-strong); color: var(--im
 .im-phase-seg.cur::after { background: linear-gradient(var(--im-accent-bg), var(--im-accent-bg)) var(--im-surface); color: var(--im-accent-text);
           box-shadow: 0 0 0 1px var(--im-border); }
 .im-phase-seg.done::after { background: var(--im-surface-2); color: var(--im-text); box-shadow: 0 0 0 1px var(--im-border); }
-@media (max-width: 640px) { .im-ch-acts .im-ch-label { display: none; } }
+@media (max-width: 640.98px) { .im-ch-acts .im-ch-label { display: none; } }
 
 /* ============================================================================
    RD-04 (Casefile) the Now/Next pane, beside every tab from 1200px.
@@ -3042,7 +3113,7 @@ a.im-evidence-tag:hover { border-color: var(--im-border-strong); color: var(--im
 .im-ev-collected { min-width: 8rem; overflow-wrap: anywhere; }
 .im-ev-table > thead > tr > th { white-space: nowrap; vertical-align: bottom; }
 .im-ev-table > tbody > tr > td:first-child { min-width: 11rem; overflow-wrap: anywhere; }
-@media (max-width: 640px) {
+@media (max-width: 640.98px) {
     .im-ev-filter { width: 100%; }
 }
 .im-evp-collect dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .75rem; margin: 0; font-size: var(--im-text-sm); }
@@ -3178,7 +3249,8 @@ a.im-evidence-tag:hover { border-color: var(--im-border-strong); color: var(--im
 .tl-mini-mark.is-resp { bottom: 5px; background: #2fb8c9; }
 .tl-mini-mark.is-dec { bottom: 4px; width: 8px; height: 8px; margin-left: -4px; border-radius: 1px; transform: rotate(45deg); background: var(--im-accent-strong); }
 .tl-mini-mark.is-ms { top: 50%; width: 2px; height: 10px; margin: -5px 0 0 -1px; border-radius: 0; background: var(--im-text-muted); }
-.tl-mini-mark:hover, .tl-mini-mark:focus-visible { outline: 2px solid var(--im-focus); outline-offset: 1px; z-index: 2; }
+.tl-mini-mark:hover { outline: 2px solid var(--im-focus); outline-offset: 1px; z-index: 2; }
+
 .tl-mini-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; margin-top: .3rem; font-size: var(--im-text-xs); color: var(--im-text-muted); font-variant-numeric: tabular-nums; }
 .tl-mini-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 .25rem 0 .6rem; vertical-align: .05em; }
 .tl-mini-legend i.is-adv { background: var(--im-adversary); }
@@ -3277,6 +3349,11 @@ a.im-evidence-tag:hover { border-color: var(--im-border-strong); color: var(--im
 .im-find-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .im-find-list > li { display: grid; gap: .15rem; padding: .55rem 0; border-bottom: 1px solid var(--im-border); min-width: 0; }
 .im-find-list > li:last-child { border-bottom: 0; }
+/* The side cards beside the results (Show, Cases, the grammar). UX-52 moved the Desk onto the shared Card and took this
+   rule with it, but Find still uses it: its cards had lost their surface, border and padding. */
+.im-desk-card { background: var(--im-surface); border: 1px solid var(--im-border); border-radius: var(--im-radius-lg); padding: .8rem .9rem; }
+.im-desk-card h2.im-cap { margin: 0 0 .5rem; }
+
 .im-find-sub { font-size: var(--im-text-sm); color: var(--im-text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .5rem; }
 .im-find-quote { font-family: var(--im-font-record); color: var(--im-text); text-decoration: none; overflow-wrap: anywhere; }
 a.im-find-quote:hover { text-decoration: underline; }
@@ -3286,6 +3363,7 @@ a.im-find-quote:hover { text-decoration: underline; }
 .im-find-value { font-size: var(--im-text-md); overflow-wrap: anywhere; }
 .im-find-verdicts { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .2rem; }
 .im-find-verdicts li { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; font-size: var(--im-text-sm); }
+.im-find-verdicts li > a { display: inline-flex; align-items: center; min-height: 24px; }   /* WCAG 2.5.8: 24px tall (was 20px) */
 .im-find-more { font-size: var(--im-text-sm); color: var(--im-text-muted); margin: .35rem 0 0; }
 .im-find-examples { margin: 0; display: grid; gap: .1rem; font-size: var(--im-text-sm); }
 .im-find-examples dt { font-weight: 400; color: var(--im-text-muted); margin-top: .35rem; }
@@ -3317,7 +3395,7 @@ a.im-find-quote:hover { text-decoration: underline; }
 .im-casetab.is-beside:not(:hover):not(:focus-within) .im-casetab-split { display: inline-block; }
 @media (max-width: 767.98px) { .im-casetabs { display: none; } }
 
-.im-beside { --im-beside-w: min(38rem, 40vw); position: fixed; top: 3.5rem; right: 0; bottom: 0; width: var(--im-beside-w); z-index: 20;
+.im-beside { --im-beside-w: min(38rem, 40vw); position: fixed; top: 3.5rem; right: 0; bottom: 0; width: var(--im-beside-w); z-index: var(--im-z-sticky);
     display: flex; flex-direction: column; background: var(--im-bg, var(--bs-body-bg)); border-left: 1px solid var(--im-border-strong); }
 .im-beside-head { display: flex; align-items: flex-start; gap: .75rem; padding: .7rem 1rem; border-bottom: 1px solid var(--im-border); background: var(--im-surface); }
 .im-beside-id { flex: 1 1 auto; min-width: 0; display: grid; gap: .1rem; }
@@ -3349,7 +3427,7 @@ a.im-find-quote:hover { text-decoration: underline; }
 @media (max-width: 767.98px) {
     .im-phone-spacer { display: block; height: calc(3.75rem + env(safe-area-inset-bottom, 0px)); }
     .im-phone-casetabs, .im-phone-nav {
-        display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+        display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--im-z-float);
         padding-bottom: env(safe-area-inset-bottom, 0px);
         background: var(--im-surface); border-top: 1px solid var(--im-border-strong);
     }
@@ -3446,6 +3524,9 @@ a.im-find-quote:hover { text-decoration: underline; }
 
 /* DataTable: sticky header, quiet rows, actions on hover/focus (always on touch), a pager. */
 .im-c-table-wrap { min-width: 0; }
+/* A box that scrolls sideways is the containing block for what is absolutely placed inside it (the visually-hidden
+   header words, say); otherwise those escape the scroll and widen the whole page. */
+.im-c-table-wrap, .table-responsive, [data-im-scroller] { position: relative; }
 .im-c-table { margin-bottom: 0; }
 .im-c-table > thead > tr > th { position: sticky; top: var(--im-topbar-h); z-index: 2; background: var(--im-surface);
     font-size: var(--im-label-size); font-weight: var(--im-label-weight); letter-spacing: var(--im-label-tracking);
@@ -3456,10 +3537,9 @@ a.im-find-quote:hover { text-decoration: underline; }
 .im-c-table > tbody a:not(.btn):hover, .im-c-table > tbody a:not(.btn):focus-visible { text-decoration: underline; }
 .im-c-table > tbody > tr:hover > td { background: var(--im-surface-2); }
 .im-c-rowacts, .im-c-rowacts-h { width: 1%; white-space: nowrap; text-align: right; }
-.im-c-rowacts > * { opacity: 0; transition: opacity .12s; }
+.im-c-rowacts > * { opacity: 0; transition: opacity var(--im-move-fast) var(--im-ease); }
 .im-c-table > tbody > tr:hover .im-c-rowacts > *, .im-c-table > tbody > tr:focus-within .im-c-rowacts > * { opacity: 1; }
 @media (hover: none) { .im-c-rowacts > * { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .im-c-rowacts > * { transition: none; } }
 .im-c-table-empty { color: var(--im-text-muted); text-align: center; padding: var(--im-space-5) var(--im-space-3); }
 .im-c-pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--im-space-2); padding: var(--im-space-2) 0;
     font-size: var(--im-text-sm); color: var(--im-text-muted); }
@@ -3470,8 +3550,8 @@ a.im-find-quote:hover { text-decoration: underline; }
 #tl-toolbar > .im-seg > .btn { padding: .25rem .5rem; white-space: nowrap; }
 #tl-toolbar > .btn, .tl-viewmenu > .btn { white-space: nowrap; }
 .tl-viewmenu { position: relative; }
-.tl-viewmenu-scrim { position: fixed; inset: 0; z-index: 1040; }
-.tl-viewmenu-pop { position: absolute; top: calc(100% + .35rem); left: 0; z-index: 1041; min-width: 18rem; display: grid; gap: var(--im-space-2);
+.tl-viewmenu-scrim { position: fixed; inset: 0; z-index: var(--im-z-scrim); }
+.tl-viewmenu-pop { position: absolute; top: calc(100% + .35rem); left: 0; z-index: var(--im-z-popover); min-width: 18rem; display: grid; gap: var(--im-space-2);
     padding: var(--im-space-3); background: var(--im-surface); border: 1px solid var(--im-border-strong); border-radius: var(--im-radius-lg);
     box-shadow: var(--im-shadow); }
 .tl-viewmenu-row { display: flex; align-items: center; justify-content: space-between; gap: var(--im-space-3); }
@@ -3501,11 +3581,11 @@ a.im-find-quote:hover { text-decoration: underline; }
 .admin-pane .im-page-head { margin-bottom: var(--im-space-3); }
 .admin-pane .im-page-actions { align-items: center; gap: var(--im-space-3); }
 /* UX-60 (and the walkthrough): one input size across the app; forms that used the default were a size larger. */
-main .form-control:not(.form-control-sm):not(.form-control-lg),
-main .form-select:not(.form-select-sm):not(.form-select-lg) {
+.im-main .form-control:not(.form-control-sm):not(.form-control-lg),
+.im-main .form-select:not(.form-select-sm):not(.form-select-lg) {
     padding: .25rem .5rem; font-size: var(--im-text-table); border-radius: var(--im-radius); }
-main .form-select:not(.form-select-sm):not(.form-select-lg) { padding-right: 2rem; }
-main .input-group:not(.input-group-sm) > .input-group-text { padding: .25rem .5rem; font-size: var(--im-text-table); }
+.im-main .form-select:not(.form-select-sm):not(.form-select-lg) { padding-right: 2rem; }
+.im-main .input-group:not(.input-group-sm) > .input-group-text { padding: .25rem .5rem; font-size: var(--im-text-table); }
 /* UX-52: a tab is a link but not a gold one: the theme's link colour ([data-bs-theme] a:not(.btn)) outranked the tab's. */
 [data-bs-theme] .im-tabbar .im-tabbar-item { color: var(--im-text-muted); text-decoration: none; }
 [data-bs-theme] .im-tabbar .im-tabbar-item:hover, [data-bs-theme] .im-tabbar .im-tabbar-item.active { color: var(--im-text); }
@@ -3537,21 +3617,22 @@ h6, .h6 { font-size: var(--im-text-base); }
 [data-bs-theme] a.im-list-title:hover { text-decoration: underline; }
 /* UX-62 (walkthrough): a plain table's row action shows on hover and keyboard focus, as the shared table's do; it stays
    while what it opened is open, and always on a touch screen. */
-.im-row-act > * { opacity: 0; transition: opacity .12s; }
+.im-row-act > * { opacity: 0; transition: opacity var(--im-move-fast) var(--im-ease); }
 tr:hover > .im-row-act > *, tr:focus-within > .im-row-act > *, .im-row-act > [aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .im-row-act > * { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .im-row-act > * { transition: none; } }
-/* Walkthrough (phone): what is wider than a phone scrolls inside itself, never past the screen edge. The shared table
+/* Walkthrough (phone): what is wider than the column scrolls inside itself, never past the screen edge. The shared table
    scrolls in its wrap (the sticky header gives way there, as the page doesn't scroll under it); a tab bar scrolls along
-   its row; a long unbroken value in a table cell (a path, a hash) breaks rather than widening the table. */
-@media (max-width: 767.98px) {
+   its row; a long unbroken value in a table cell (a path, a hash) breaks rather than widening the table. Up to a laptop
+   width, not only a phone: beside the sidebar at 1024px a wide table (the due list, the integrity checks) overran too. */
+@media (max-width: 1199.98px) {
     .im-c-table-wrap { overflow-x: auto; }
     .im-c-table > thead > tr > th { position: static; }
     .im-tabbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
     .im-tabbar::-webkit-scrollbar { display: none; }
-    main .table td { overflow-wrap: anywhere; }
+    .im-main .table td { overflow-wrap: anywhere; }
     /* A plain table (no scrolling wrapper) scrolls inside itself too. */
-    main table.table:not(.im-c-table) { display: block; overflow-x: auto; }
+    .im-main table.table:not(.im-c-table) { display: block; overflow-x: auto; }
+
 }
 /* A grid item can't shrink below its content: the task list's rows would take the width of an unbroken case number. */
 .im-desk-tasks > li, .im-desk-needs > li { min-width: 0; }

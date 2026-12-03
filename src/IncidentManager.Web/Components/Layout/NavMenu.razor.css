@@ -88,7 +88,7 @@
     background: none;
     border-radius: var(--im-radius);
     width: 100%;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    transition: background-color var(--im-dur-fast) var(--im-ease), color var(--im-dur-fast) var(--im-ease);
 }
 
 .nav-item ::deep .nav-link .bi {
@@ -139,7 +139,7 @@
     background: none;
     color: var(--im-side-muted);
     cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    transition: background-color var(--im-dur-fast) var(--im-ease), color var(--im-dur-fast) var(--im-ease);
 }
 
 .sidebar-collapse-btn:hover {
@@ -150,7 +150,7 @@
 .sidebar-collapse-btn .bi {
     font-size: var(--im-text-table);
     line-height: 1;
-    transition: transform 0.15s ease;
+    transition: transform var(--im-move-base) var(--im-ease);
 }
 
 /* On narrow screens the drawer is governed by the hamburger; hide the desktop collapse control. */

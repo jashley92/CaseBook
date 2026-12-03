@@ -214,7 +214,7 @@ else
                     var b = _bars[i];
                     var idx = i;
                     <button type="button" class="ca-col @(idx == _sel ? "is-sel" : "")"
-                            aria-label="@b.Label: @b.Start carried in, @b.Opened new, @b.Closed closed, @b.End still open at month end"
+                            aria-label="@b.Short @b.Key[..4]: @b.Start carried in, @b.Opened new, @b.Closed closed, @b.End still open at month end"
                             aria-pressed="@Ui.Aria(idx == _sel)"
                             @onclick="() => _sel = idx" @onmouseenter="() => _sel = idx" @onfocus="() => _sel = idx">
                         <span class="ca-up" style="height:@(Px(_topMax))px">
@@ -274,7 +274,8 @@ else
             @foreach (var ph in _phases)
             {
                 <a class="prow dash-link @(ph.Count == 0 ? "off" : "")" href="@CasesHref($"phase={ph.Phase}")"
-                   aria-label="@($"{Ui.Label(ph.Phase)}: {ph.Count} open{PhaseDetail(ph)}")">
+                   aria-label="@($"{Ui.Label(ph.Phase)}: {(ph.Count == 0 ? "none open · 0" : $"{PhaseDetail(ph).TrimStart(' ', '·')} · {ph.Count} open")}")">
+
                     <span class="pl">@Ui.Label(ph.Phase)</span>
                     <span class="pbar">
                         <span class="track">

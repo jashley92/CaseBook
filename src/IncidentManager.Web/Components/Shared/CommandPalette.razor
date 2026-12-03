@@ -26,7 +26,7 @@
                    aria-label="Command palette search" aria-controls="cmdk-list" />
             <kbd class="cmdk-esc">Esc</kbd>
         </div>
-        <div class="cmdk-results" id="cmdk-list" role="listbox">
+        <div class="cmdk-results" id="cmdk-list" role="listbox" aria-label="Results">
             @if (_results.Count == 0 && _query.Trim().Length < FindMinChars)
             {
                 @* BUG-205: Find starts at two characters; one matches nearly everything. *@
@@ -128,7 +128,9 @@
         ["Timeline", "Entities", "Evidence", "Tasks", "Briefing", "Report", "Review", "Audit"];
 
     private bool _open;
+    private bool _shownOpen;
     private bool _help;
+
     private string _query = "";
     private int _selected;
     private bool _needFocus;
@@ -160,6 +162,12 @@
             _ref = DotNetObjectReference.Create(this);
             try { await JS.InvokeVoidAsync("imKeymap.register", _ref); } catch { /* interop not ready */ }
             await LoadKeymap();
+        }
+        // Focus goes back to where it was (the search button, a field) when the palette closes, not to the page.
+        if (_open != _shownOpen)
+        {
+            _shownOpen = _open;
+            await JS.StopAsync(_open ? "imModal.opened" : "imModal.closed", "palette");
         }
         if (_needFocus && _open)
         {
