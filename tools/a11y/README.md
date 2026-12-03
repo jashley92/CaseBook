@@ -10,9 +10,9 @@
   loads. A class that's a hook for a script or a test, not a look, goes in `unstyled-classes.json` with why. Otherwise
   style it or drop it: a class with no rule is usually a rule that a stylesheet change took away.
 - **No page scrolls sideways** at 1440, 1024, 700 (between the sidebar's 641px and 768px) and 390px. The message names
-  the outermost elements past the window's edge. It checks with the text in Verdana (DejaVu Sans on Linux), spaced out a little, about a quarter wider than the app's
-  own face: the CI
-  runner's Linux fonts set text wider than Windows or macOS ones, so a page that only just fits locally overran there.
+  the outermost elements past the window's edge. It checks with the text in Verdana (DejaVu Sans on Linux), spaced out
+  a little: about a quarter wider than the app's own face. The CI runner's Linux fonts set text wider than Windows or
+  macOS ones, so a page that only just fits locally overran there.
 - **Focus goes back** to the button that opened the palette, the profile menu, the activity panel and the hand-off dialog
   when each is closed with Escape.
 - A page that fails to render (its error fallback shows) or throws a script error fails too.
