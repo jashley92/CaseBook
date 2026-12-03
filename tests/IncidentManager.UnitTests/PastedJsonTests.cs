@@ -222,4 +222,43 @@ public class PastedJsonTests
     {
         CaseImportPrompt.Build().Should().Contain("write a double quote as \\\" and a line break as \\n");
     }
+
+    // ── less common faults ────────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_value_without_quotes_is_named_and_not_repaired()
+    {
+        var f = FaultOf(Doc("  \"summary\": urgent"));
+
+        f.Message.Should().Contain("this isn't a JSON value");
+        f.Repair.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_raw_windows_line_break_inside_a_text_is_escaped_as_one_break()
+    {
+        var f = FaultOf(Doc("  \"summary\": \"First line\r\nsecond line\""));
+
+        f.Repair!.Label.Should().Be("Fix the escaping");
+        f.Repair.Note.Should().StartWith("Escaped 1 line break,");
+        IocImportConverter.Convert(f.Repair.Text).Document!.Summary.Should().Be("First line\r\nsecond line");
+    }
+
+    [Fact]
+    public void A_raw_control_character_inside_a_text_is_escaped()
+    {
+        var f = FaultOf(Doc("  \"summary\": \"bell\u0001here\""));
+
+        f.Repair.Should().NotBeNull();
+        IocImportConverter.Convert(f.Repair!.Text).Document!.Summary.Should().Be("bell\u0001here");
+    }
+
+    [Fact]
+    public void An_escape_already_written_is_kept_when_a_raw_break_beside_it_is_fixed()
+    {
+        var f = FaultOf(Doc("  \"summary\": \"said \\\"stop\\\"\nthen left\""));
+
+        f.Repair!.Note.Should().StartWith("Escaped 1 line break,");
+        IocImportConverter.Convert(f.Repair.Text).Document!.Summary.Should().Be("said \"stop\"\nthen left");
+    }
 }
