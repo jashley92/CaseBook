@@ -143,6 +143,18 @@ public sealed class EmailTemplateAdminServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_token_the_email_doesnt_fill_or_a_brace_left_open_is_refused_and_nothing_saved(/* CAP-42 */)
+    {
+        var svc = NewService();
+        await svc.Invoking(s => s.SaveAsync("assignment", "Assigned {{CaseNumber}}", "<p>Hi {{Asignee}}</p>"))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("The body uses {{Asignee}}, which this email doesn't fill. Did you mean {{Assignee}}?");
+        await svc.Invoking(s => s.SaveAsync("assignment", "Assigned {{CaseNumber", "<p>Hi {{Nobody}}</p>"))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*isn't closed*The template has 1 more problem with its tokens.");
+
+        (await svc.GetAsync("assignment")).IsOverridden.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task The_body_limit_is_what_the_settings_column_holds(/* BUG-460 */)
     {
         var svc = NewService();

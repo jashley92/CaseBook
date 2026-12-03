@@ -10,6 +10,7 @@
 @inject ICurrentUser CurrentUser
 @inject ToastService Toasts
 @inject ILogger<AdminEmailTemplates> Logger
+@implements IDisposable
 
 <PageTitle>Email templates</PageTitle>
 
@@ -58,31 +59,73 @@ else
                         <h2 class="h6 mb-1">@sel.Title @if (sel.IsOverridden) { <span class="im-badge im-b-info ms-1">Customized</span> }</h2>
                         <p class="text-muted small mb-3">@sel.Description</p>
 
-                        <label class="form-label small mb-0" for="etpl-subject">Subject</label>
-                        <input id="etpl-subject" class="form-control form-control-sm mb-3" @bind="_subject" @bind:event="oninput" />
+                        @* CAP-42: the token buttons and typing {{ write at the cursor (js/template-editor.js); the check and the preview
+                           follow the text a moment after typing stops. *@
+                        <div data-te data-te-names="@TokenNames(sel)">
+                            <div class="position-relative mb-3" data-te-field>
+                                <label class="form-label small mb-0" for="etpl-subject">Subject</label>
+                                <input id="etpl-subject" class="form-control form-control-sm" autocomplete="off"
+                                       data-te-target aria-autocomplete="list" aria-controls="etpl-subject-list" aria-expanded="false" aria-describedby="etpl-check etpl-type-help"
+                                       @bind="_subject" @bind:event="oninput" @bind:after="QueueRefresh" />
+                                <ul id="etpl-subject-list" class="dropdown-menu show" role="listbox" aria-label="Tokens" data-te-list-for="etpl-subject" hidden></ul>
+                            </div>
 
-                        <label class="form-label small mb-0" for="etpl-body">Body</label>
-                        <textarea id="etpl-body" class="form-control form-control-sm font-monospace mb-2" rows="12"
-                                  style="line-height:1.5" @bind="_body" @bind:event="oninput"></textarea>
+                            <div class="position-relative mb-2" data-te-field>
+                                <label class="form-label small mb-0" for="etpl-body">Body</label>
+                                <textarea id="etpl-body" class="form-control form-control-sm font-monospace" rows="12"
+                                          style="line-height:1.5" data-te-target data-te-default aria-autocomplete="list" aria-controls="etpl-body-list" aria-expanded="false"
+                                          aria-describedby="etpl-check etpl-type-help" @bind="_body" @bind:event="oninput" @bind:after="QueueRefresh"></textarea>
+                                <ul id="etpl-body-list" class="dropdown-menu show" role="listbox" aria-label="Tokens" data-te-list-for="etpl-body" hidden></ul>
+                            </div>
+                            <span class="visually-hidden" role="status" data-te-status></span>
 
-                        <div class="mb-3">
-                            <div class="small text-muted mb-1">Tokens (click to add to the body):</div>
-                            @foreach (var tok in sel.Tokens)
-                            {
-                                <button type="button" class="btn btn-outline-secondary btn-sm me-1 mb-1 font-monospace"
-                                        title="@tok.Description" @onclick="() => AppendToken(tok.Name)">@($"{{{{{tok.Name}}}}}")</button>
-                            }
-                            @if (sel.CtaLabel is not null)
-                            {
-                                <div class="small text-muted mt-1">
-                                    <span class="bi bi-cursor me-1"></span>A “@sel.CtaLabel” button is added automatically when this server's address is set (Notifications, Email delivery).
-                                </div>
-                            }
+                            <div id="etpl-check" class="small mb-2" role="status">
+                                @if (_problems.Count == 0)
+                                {
+                                    var used = EmailTemplateCheck.CountTokens(_checkedSubject, _checkedBody);
+                                    <span class="text-success"><span class="bi bi-check2 me-1" aria-hidden="true"></span>@(used == 0 ? "No tokens yet." : used == 1 ? "1 token, and this email fills it." : $"{used} tokens, and this email fills them all.")</span>
+                                }
+                                else
+                                {
+                                    <ul class="list-unstyled mb-0">
+                                        @foreach (var p in _problems.Take(MaxProblemsShown))
+                                        {
+                                            <li class="text-danger">
+                                                <span class="bi bi-exclamation-triangle me-1" aria-hidden="true"></span>@p.Message
+                                                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                                                        data-te-select="@(p.Field == EmailTemplateField.Subject ? "etpl-subject" : "etpl-body")" data-te-from="@p.Index" data-te-text="@p.Text">Show where</button>
+                                            </li>
+                                        }
+                                        @if (_problems.Count > MaxProblemsShown)
+                                        {
+                                            <li class="text-danger">And @(_problems.Count - MaxProblemsShown) more. Saving is refused until they're put right.</li>
+                                        }
+                                        else
+                                        {
+                                            <li class="text-muted">Saving is refused until @(_problems.Count == 1 ? "it's" : "they're") put right.</li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+
+                            <div class="mb-3">
+                                <div class="small text-muted mb-1" id="etpl-type-help">Tokens: click one to insert it at the cursor in the subject or body, or type {{ there to pick one as you write.</div>
+                                @foreach (var tok in sel.Tokens)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm me-1 mb-1 font-monospace"
+                                            title="@tok.Description" data-te-insert="@($"{{{{{tok.Name}}}}}")">@($"{{{{{tok.Name}}}}}")</button>
+                                }
+                                @if (sel.CtaLabel is not null)
+                                {
+                                    <div class="small text-muted mt-1">
+                                        <span class="bi bi-cursor me-1"></span>A “@sel.CtaLabel” button is added automatically when this server's address is set (Notifications, Email delivery).
+                                    </div>
+                                }
+                            </div>
                         </div>
 
                         <div class="d-flex flex-wrap gap-2 align-items-center">
                             <button class="btn btn-primary btn-sm" @onclick="Save" disabled="@(_busy || string.IsNullOrWhiteSpace(_subject))">Save</button>
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="UpdatePreview" disabled="@_busy">Update preview</button>
                             <button class="btn btn-outline-danger btn-sm" @onclick="Reset" disabled="@(_busy || !sel.IsOverridden)">Reset to default</button>
                             <span class="vr mx-1"></span>
                             <input class="form-control form-control-sm" style="max-width:16rem" aria-label="Test email recipient" placeholder="you@example.com"
@@ -96,7 +139,7 @@ else
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <span><span class="bi bi-eye me-1"></span>Preview</span>
-                        <span class="small text-muted">rendered with sample values</span>
+                        <span class="small text-muted">rendered with sample values, a moment after you stop typing</span>
                     </div>
                     <div class="card-body p-0">
                         @if (_previewHtml is not null)
@@ -106,7 +149,7 @@ else
                         }
                         else
                         {
-                            <p class="text-muted small m-3">Click <strong>Update preview</strong> to render.</p>
+                            <p class="text-muted small m-3">Rendering the preview…</p>
                         }
                     </div>
                 </div>
@@ -157,12 +200,44 @@ else
         var v = Selected;
         if (v is null) return;
         (_subject, _body, _stamp) = _drafts.Remove(id, out var draft) ? draft : (v.EffectiveSubject, v.EffectiveBody, v.Stamp);
+        _pause?.Cancel();
+        RefreshCheck();
         await UpdatePreview();
     }
 
-    private void AppendToken(string name)
+    // CAP-42: the check, as of the text it last ran on (the subject and body a moment ago), and the run waiting for typing
+    // to pause, which checks and previews.
+    private const int MaxProblemsShown = 5;
+    private const int PauseMs = 500;
+    private IReadOnlyList<EmailTemplateProblem> _problems = [];
+    private string _checkedSubject = "", _checkedBody = "";
+    private CancellationTokenSource? _pause;
+
+    private static string TokenNames(EmailTemplateView v) =>
+        System.Text.Json.JsonSerializer.Serialize(v.Tokens.Select(t => new { n = t.Name, d = t.Description }));
+
+    private void RefreshCheck()
     {
-        _body += $"{{{{{name}}}}}";
+        _checkedSubject = _subject;
+        _checkedBody = _body;
+        _problems = EmailTemplateCatalog.ById(_selectedId) is { } def ? EmailTemplateCheck.Check(def, _subject, _body) : [];
+    }
+
+    private async Task QueueRefresh()
+    {
+        _pause?.Cancel();
+        _pause?.Dispose();
+        var pause = _pause = new CancellationTokenSource();
+        try { await Task.Delay(PauseMs, pause.Token); }
+        catch (OperationCanceledException) { return; }
+        RefreshCheck();
+        await UpdatePreview();
+    }
+
+    public void Dispose()
+    {
+        _pause?.Cancel();
+        _pause?.Dispose();
     }
 
     private async Task UpdatePreview()
@@ -189,6 +264,7 @@ else
         if (_busy) return;
         _busy = true;
         _error = null;
+        RefreshCheck();   // CAP-42: the check shows what Save refuses, as of the text saved
         try
         {
             // BUG-526: saved but not in effect (the settings reload failed) is saved: the stamp moves on as for a save, or the
@@ -232,6 +308,7 @@ else
             if (!await ReloadViewsAsync()) return;
             var v = Selected;
             if (v is not null) { _subject = v.EffectiveSubject; _body = v.EffectiveBody; _stamp = v.Stamp; }
+            RefreshCheck();
             await UpdatePreview();
             if (notInEffect is not null) _error = notInEffect;
             else Toasts.Success("Reverted to the default");

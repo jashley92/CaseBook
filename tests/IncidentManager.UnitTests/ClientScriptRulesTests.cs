@@ -78,6 +78,34 @@ public sealed partial class ClientScriptRulesTests
         mode.Should().Contain("root.getAttribute('data-pref-time') === 'utc' ? 'utc' : 'local'", "private mode reads the server's copy");
     }
 
+    [Fact]
+    public void An_email_template_token_goes_in_at_the_cursor_not_at_the_end(/* CAP-42 */)
+    {
+        var js = Script("template-editor.js");
+        Function(js, "insertAt").Should().Contain("from: state.start, to: state.end", "it replaces the selection, or goes in at the caret");
+        js.Should().Contain("insertAt(stateOf(el, el.__teSel), btn.getAttribute('data-te-insert'))",
+            "a button writes where the cursor was before the click took focus from the box");
+        Function(js, "targetFor").Should().Contain("[data-te-default]", "the body, when neither box has been used");
+        Function(js, "apply").Should().Contain("execCommand('insertText'", "so Ctrl+Z undoes it");
+
+        var page = File.ReadAllText(Path.Combine(ComponentsRoot(), "Pages", "AdminEmailTemplates.razor"));
+        page.Should().NotContain("AppendToken").And.NotContain("_body +=", "no token is added at the end of the body");
+        page.Should().Contain("data-te-insert=");
+        File.ReadAllText(Path.Combine(ComponentsRoot(), "App.razor")).Should().Contain("<script src=\"js/template-editor.js?v=");
+    }
+
+    [Fact]
+    public void Typing_two_braces_offers_the_tokens_and_the_keyboard_picks_one(/* CAP-42 */)
+    {
+        var js = Script("template-editor.js");
+        Function(js, "suggest").Should().Contain("OPEN.exec(before)");
+        js.Should().Contain("var closing = t.slice(end, end + 2) === '}}' ? 2 : 0;", "braces already typed aren't doubled");
+        // On the window in capture, so Enter, Tab and Escape are the list's before the page's shortcuts (keymap.js).
+        js.Should().Contain("window.addEventListener('keydown'");
+        foreach (var key in new[] { "'ArrowDown'", "'ArrowUp'", "'Enter'", "'Tab'", "'Escape'" }) js.Should().Contain(key);
+        js.Should().Contain("setAttribute('aria-activedescendant'").And.Contain("[data-te-status]");
+    }
+
     [GeneratedRegex(@"tick\(\);\s*return;")]
     private static partial Regex TickThenReturn();
 

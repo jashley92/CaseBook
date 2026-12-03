@@ -97,6 +97,10 @@ public sealed class EmailTemplateAdminService
         if (subject.Length == 0) throw new ArgumentException("Enter a subject.");
         if (subject.Length > MaxSubjectLength) throw new ArgumentException($"Subject must be {MaxSubjectLength} characters or fewer.");
         if (body.Length > MaxBodyLength) throw new ArgumentException($"Body must be {MaxBodyLength} characters or fewer.");
+        // CAP-42: a token this email doesn't fill went out as a gap, and a brace left open went out as written.
+        if (EmailTemplateCheck.Check(def, subject, body) is { Count: > 0 } problems)
+            throw new ArgumentException(problems.Count == 1 ? problems[0].Message
+                : $"{problems[0].Message} The template has {problems.Count - 1} more problem{(problems.Count == 2 ? "" : "s")} with its tokens.");
 
         using var db = _factory.CreateDbContext();
         var subjectKey = EmailTemplateCatalog.SubjectKey(def.Id);
