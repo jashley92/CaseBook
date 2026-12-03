@@ -234,7 +234,8 @@ jobs:
 
       - name: Accessibility scan summary
         if: always()
-        run: cat tools/a11y/.report/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report: the scan didn't run."
+        run: |
+          cat tools/a11y/.report/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report: the scan didn't run."
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -250,7 +251,6 @@ jobs:
         run: tail -n 200 "$RUNNER_TEMP/casebook.log" || true
 
   # Real upgrade test on SQL Server 2022: install each recent release into a fresh database (migrate + seed
-
   # demo cases), then start THIS build against the same database and require it to upgrade in place with
   # every case and audit row intact. Catches lineage breaks, migrations that fail on existing data, and
   # startup seeders that break on a populated database — before a release ships.
