@@ -1929,6 +1929,10 @@ summary { min-height: 1.5rem; }
     cursor: text;
     transition: border-color var(--im-dur-fast) var(--im-ease), background-color var(--im-dur-fast) var(--im-ease);
 }
+/* The top bar's right-hand group (bell, profile, the welcome note) keeps its size; the search button gives way, its
+   words ending in an ellipsis (the bar ran 6px past at 700px with the CI runner's fonts). */
+.top-row > .palette-trigger { flex-shrink: 1; min-width: 0; overflow: hidden; }
+.top-row > div:last-child { flex: none; }
 .palette-trigger:hover {
     border-color: var(--im-border-strong, var(--bs-border-color));
     background: var(--im-surface, var(--bs-body-bg));
@@ -3204,8 +3208,10 @@ a.im-evidence-tag:hover { border-color: var(--im-border-strong); color: var(--im
     border: 1px solid var(--im-border-strong); font: 600 .7rem var(--im-font-ui); color: var(--im-text-muted); vertical-align: .1em; }
 .im-bf-decision { border-left: 3px solid var(--im-border-strong); padding: .1rem 0 .1rem .75rem; margin-bottom: .75rem; }
 .im-bf-because { font-size: var(--im-text-sm); margin-top: .25rem; }
-.im-bf-side { display: grid; gap: 1rem; align-content: start; }
-.im-bf-side > section { background: var(--im-surface); border: 1px solid var(--im-border); border-radius: var(--im-radius-lg); padding: .8rem .9rem; }
+/* The side's boxes keep to its 18rem: a long name or label wraps inside rather than pushing the box past the page
+   (14px past at 1440px with the CI runner's fonts). */
+.im-bf-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; }
+.im-bf-side > section { min-width: 0; overflow-wrap: anywhere; background: var(--im-surface); border: 1px solid var(--im-border); border-radius: var(--im-radius-lg); padding: .8rem .9rem; }
 .im-bf-side h3.im-cap { margin: 0 0 .55rem; }
 .im-bf-ob { padding-block: .3rem; border-bottom: 1px solid var(--im-border); }
 .im-bf-ob:last-child { border-bottom: 0; }
@@ -3214,6 +3220,7 @@ a.im-evidence-tag:hover { border-color: var(--im-border-strong); color: var(--im
 .im-bf-dl dd { margin: 0; overflow-wrap: anywhere; }
 .im-bf-team { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; font-size: var(--im-text-sm); }
 .im-bf-team li { display: flex; justify-content: space-between; gap: .5rem; }
+.im-bf-team li > * { min-width: 0; }
 
 /* RD-13: the Record in two lanes either side of the time spine (Story and Everything), where the panel has room;
    phase bands on the spine, quiet stretches shown as gaps, and a minimap of the whole case. */

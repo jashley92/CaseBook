@@ -186,12 +186,12 @@ function unstyledInPage() {
   return [...found].map(([cls, at]) => ({ cls, at }));
 }
 
-/** Spaces every letter and word out by .06em (a constructed sheet: the CSP blocks a <style> tag), or takes it off. */
+/** Spaces every letter and word out by .1em (a constructed sheet: the CSP blocks a <style> tag), or takes it off. */
 function widenLetters(on) {
   if (!on) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => !s.imWide); return; }
   const sheet = new CSSStyleSheet();
   sheet.imWide = true;
-  sheet.replaceSync('body * { letter-spacing: 0.06em !important; word-spacing: 0.06em !important; }');
+  sheet.replaceSync('body * { letter-spacing: 0.1em !important; word-spacing: 0.1em !important; }');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
