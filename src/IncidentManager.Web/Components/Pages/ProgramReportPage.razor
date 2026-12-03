@@ -16,7 +16,7 @@
 <PageTitle>Program report</PageTitle>
 
 <div class="no-print">
-    <PageHeader Title="Program"
+    <PageHeader Title="Program" Guide="program-report"
                 Subtitle="Quarterly case volumes, response times, SLA attainment and follow-through, compared with the previous quarter." />
     <ProgramNav />
 </div>
@@ -39,11 +39,11 @@
                 }
             </select>
         </div>
-        <div class="form-check mb-1">
+        <div class="form-check mb-1" data-guide="pr-exercises">
             <input class="form-check-input" type="checkbox" id="pr-exercises" checked="@_includeExercises" @onchange="OnExercisesChanged" />
             <label class="form-check-label small" for="pr-exercises">Include exercise cases</label>
         </div>
-        <div class="ms-auto d-flex gap-2">
+        <div class="ms-auto d-flex gap-2" data-guide="pr-export">
             <a class="btn btn-sm btn-outline-primary" href="@CsvHref" download>
                 <span class="bi bi-download me-1" aria-hidden="true"></span>Export this quarter
             </a>

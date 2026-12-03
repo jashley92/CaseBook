@@ -16,7 +16,7 @@
 
 <PageTitle>@(string.IsNullOrWhiteSpace(Q) ? "Find" : $"Find: {Q}")</PageTitle>
 
-<PageHeader Title="Find" Subtitle="Entities, cases, the record, tasks and evidence, across the cases you can see." />
+<PageHeader Title="Find" Guide="find" Subtitle="Entities, cases, the record, tasks and evidence, across the cases you can see." />
 
 <form class="im-find-bar" role="search" @onsubmit="Submit" @onsubmit:preventDefault>
     <span class="bi bi-search" aria-hidden="true"></span>

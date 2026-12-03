@@ -238,6 +238,7 @@ Every top-level page follows the same skeleton.
    | `Subtitle` | `string?` | Optional. Rendered only when non-blank. |
    | `Actions` | `RenderFragment?` | Optional right-side slot for buttons/labels. |
    | `Crumbs` | `IReadOnlyList<Crumb>?` | Optional breadcrumb trail above the title. |
+   | `Guide` | `string?` | Optional key of the page's guide in `PageGuides` (CAP-44): the header offers "Show me around". |
 
 2. Summary rows use an `im-tiles` grid of `<StatTile>` (4 across, 2 across on narrow).
 

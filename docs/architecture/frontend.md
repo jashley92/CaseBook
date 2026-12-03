@@ -220,6 +220,7 @@ Scripts are plain files in `wwwroot/js` (the content-security policy forbids inl
 | `paste-drop.js` | Paste a screenshot, drag and drop files | Evidence and timeline tabs |
 | `idle-timeout.js` | Inactivity detection for the idle lock | `IdleGuard` |
 | `motion.js` | Smooth scroll, sticky header, reveal the active tab | Workspace |
+| `guide.js` | CAP-44: places a "Show me around" step's card beside its control and rings it, following the control as the page scrolls, resizes or redraws; Escape closes the guide from anywhere and focus goes back to its button. The guides are data in `Components/Shared/PageGuides.cs`, and `PageGuideMarkupTests` checks every step's target is in its page's markup | `ShowMeAround` (`PageHeader`'s `Guide`, the case header) |
 | `activity.js` | Per-browser "last seen" for the bell | `NotificationBell` |
 | `docx-view.js` | Renders a filled Word template in the browser (docx-preview) | Report preview |
 | `brand.js` | Applies a brand-color change live | Admin branding |
