@@ -80,6 +80,23 @@ After an upgrade the site's `VERSION.txt` records the version, the version it re
 IIS site's name) is writable only by Administrators and SYSTEM, so the app-pool account can read the scripts but never
 change what an administrator later runs elevated. Each site has its own, so two sites under one parent don't share it.
 
+Before it changes anything, the script:
+- refuses to run in PowerShell 7 (`pwsh`), which has no `IIS:` drive: open Windows PowerShell (`powershell.exe`) as
+  Administrator instead. `Install-CaseBook.ps1` and `Verify-Install.ps1 -Url` refuse it too;
+- warns when people are using CaseBook: the app writes the number of open pages to `activity.json` in
+  `ReportOutput:RootPath` every 30 seconds, and the script names it and asks again (`-Force` doesn't skip the warning,
+  only the question). A `-WhatIf` run shows it too;
+- warns, without stopping, when the site's host name has no `HTTP/<host>` SPN on the account that decrypts Kerberos
+  tickets, so sign-ins fall back to NTLM (see [troubleshooting](operations/troubleshooting.md));
+- works out who applies the schema: the app (`AppMigrates`, its database account is `db_owner`) or a DBA (`DbaApplies`,
+  installed with `Install-Database.ps1 -SchemaMode DbaApplies`). `-SchemaMode` says it outright, for when the account's
+  role can't be read (a group login, say; it then takes `AppMigrates`). On `DbaApplies` it **stops** while any of the
+  new release's migrations is missing from the database: have the DBA run the new release's
+  `deploy\sql\casebook-schema-sqlserver.sql` (`sqlcmd -I`) first;
+- takes the pre-upgrade database backup `WITH CHECKSUM` and reads it back with `RESTORE VERIFYONLY`. A backup that
+  reads back wrong stops the upgrade before the site is touched; an account without the permission to read it back
+  only gets a warning.
+
 When it finishes: sign in, open **Integrity -> "Verify now"** (chain should read **VALID**), and
 confirm a case opens and a report generates.
 
@@ -197,15 +214,23 @@ dotnet test tests/IncidentManager.IntegrationTests --filter "DisplayName~SqlServ
 ## Rollback
 
 The script snapshots the current binaries to `…\casebook-upgrade-backups\<timestamp>\site-rollback\`
-and takes a full DB backup to the SQL instance's default backup directory **before** it deploys. If
-the new build fails to start, it restores the previous binaries and restarts the pool automatically.
+and takes a full DB backup to the SQL instance's default backup directory **before** it deploys. Anything that fails
+after it stops the app pool rolls back: the copy, an IIS setting that won't take, a pool that won't start, or a new
+build that doesn't answer the warm-up. It restores the previous binaries, then starts the pool again **only when the
+previous build knows every migration the database records**. It reads which migrations the previous build knows from
+the `migrations-sqlserver.txt` each published build ships (from this release on), or else from its
+`IncidentManager.Migrations.SqlServer.dll`. When the new build never ran (the copy or an IIS setting failed), the
+database is as it was, so the previous build starts again, provided the pool was running when the upgrade began.
+Otherwise, or when it can't read either list, it leaves the pool **stopped** and says what to restore or check. On a
+`DbaApplies` install, migrations the DBA applied before the upgrade don't stop the previous build: it was running on them
+until the pool stopped, and restoring the backup would undo the DBA's work.
 
 The database is **not** restored automatically. The app applies pending migrations at startup, before it
 serves any request, and each migration commits on its own, so a startup failure (500.30) can leave the schema
 partly upgraded. Compare `__EFMigrationsHistory` with the release's `migrations-sqlserver.txt`: if new
 migrations were recorded, restore the pre-upgrade backup before retrying so schema and binaries match again.
-When the script sees that the new build recorded migrations, it restores the previous binaries but leaves the app
-pool **stopped** until you've restored the backup.
+When the new build recorded migrations the previous build doesn't know, the script restores the previous binaries but
+leaves the app pool **stopped** until you've restored the backup.
 
 Never roll back the binaries alone over a database a newer build has run against. From v1.5.2 on, row hashes and
 seals are written in formats earlier builds don't read, so an earlier build reports them as tampered (critical log,

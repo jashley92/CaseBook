@@ -263,6 +263,7 @@ flowchart LR
 | Check | Proves |
 |---|---|
 | DBCC CHECKDB | The database's pages and structures are sound |
+| App | The installed build can run on it (`IncidentManager.Web.dll --verify-database`): it knows every migration the database records, none of its own is missing, and a page of each core table reads. Skipped, and said so in the summary, with `-SqlCredential` (the password isn't handed to another process) or with no `dotnet` on the PATH |
 | Database | It opens, with its cases, audit entries, evidence and seals |
 | Audit chain | Every audit entry's hash follows from the one before, first to last: the history wasn't altered |
 | Seals | Every seal's signature is authentic and the chain head it sealed is unchanged |
@@ -284,6 +285,19 @@ It restores the database as `CaseBook_RestoreDrill` on the same SQL Server (or `
 uses the set's folders and the evidence mirror where they are, and removes the scratch database afterwards
 (`-KeepRestored` keeps it to look at). It needs disk space for one copy of the database while it runs, and an account
 that can restore databases (`dbcreator`).
+
+It never takes the live database's name for its scratch copy, on any SQL Server: `.`, `localhost` and the server's full
+name all reach the live one. It marks each scratch database it restores (a `CaseBookRestoreDrill` extended property) and
+replaces an existing database of the scratch name only when it carries that mark, so on a shared instance it never drops
+another install's database. A scratch database kept by a drill from before the mark is refused once: drop it yourself
+after checking.
+
+The app check can also be run by hand, by a DBA before pointing the site at a restored database. It changes nothing, and
+exits 0 when the build can run on the database, 1 when it can't:
+
+```powershell
+dotnet C:\inetpub\casebook\IncidentManager.Web.dll --verify-database "Server=SQL01;Database=CaseBook_Restored;Integrated Security=true;Encrypt=true;TrustServerCertificate=true"
+```
 
 **With your backup product**, restore (or mount) the database and the folders from the same point with the product,
 then point the drill at them; it checks them and leaves them as they are:

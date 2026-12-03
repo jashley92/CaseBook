@@ -133,6 +133,7 @@ public partial class CaseAudienceGateTests
         ["ReportedJurisdictionsBackfill.cs:KnownElementKeysAsync"] = (1, "a start-up back-fill"),
         ["ReportedJurisdictionsBackfill.cs:KeepElementsAsync"] = (1, "a start-up back-fill"),
         ["RowHashBackfill.cs:RunAsync"] = (8, "a start-up back-fill"),
+        ["DatabaseVerifier.cs:RunAsync"] = (5, "--verify-database: an administrator's console check that a page of each core table reads; prints row counts, no case"),
     };
 
     // Notifications that don't go to a case's audience, with why.

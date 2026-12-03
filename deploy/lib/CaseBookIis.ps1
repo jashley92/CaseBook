@@ -4,6 +4,22 @@
 # and background jobs first, and holds the app's DLLs until it exits, so copying files straight after (a fixed few
 # seconds' wait) fails on locked files part way through.
 
+# The scripts that manage IIS work through the IIS: drive, which only Windows PowerShell has: PowerShell 7 loads
+# WebAdministration through a Windows PowerShell session, without the drive, so they would fail part way (an upgrade with
+# the site down). Returns why $Script can't run in this PowerShell, or $null when it can. -Edition is for tests.
+function Get-CaseBookEditionRefusal([string] $Script, [string] $Edition = $PSVersionTable.PSEdition) {
+    if ($Edition -ne 'Core') { return $null }
+    return ("$Script runs in Windows PowerShell 5.1, not PowerShell 7: it manages IIS through the IIS: drive, which " +
+            "PowerShell 7 doesn't have. Nothing has been changed. Open Windows PowerShell (powershell.exe) as " +
+            "Administrator and run it again.")
+}
+
+# Stops a script that manages IIS, before it changes anything, when it runs in PowerShell 7.
+function Assert-CaseBookWindowsPowerShell([string] $Script) {
+    $refusal = Get-CaseBookEditionRefusal $Script
+    if ($refusal) { throw $refusal }
+}
+
 function Stop-CaseBookAppPool([string] $Name, [int] $TimeoutSeconds = 120) {
     # Stops the pool and waits until it reports Stopped and its worker process has exited. Throws if it doesn't in time.
     Import-Module WebAdministration -ErrorAction Stop
@@ -243,19 +259,27 @@ function Sync-CaseBookAnonymousCarveOuts {
     return $results
 }
 
+function ConvertFrom-CaseBookIisValue($Value) {
+    # Get-ItemProperty on an IIS: path returns some attributes as plain values and others (processModel.userName among
+    # them) as a ConfigurationAttribute, whose [string] is its type name, not the value. The value as a string, either way.
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string]) { return $Value }
+    if ($Value.PSObject.Properties['Value']) { return [string]$Value.Value }
+    return [string]$Value
+}
+
 function Get-CaseBookAppPoolSid([string] $SiteName) {
     # The SID the site's app pool runs as, or $null when the site, pool or account can't be resolved.
     try {
         if (-not $SiteName -or -not (Test-Path "IIS:\Sites\$SiteName")) { return $null }
-        $pool = (Get-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool)
-        if ($pool -isnot [string]) { $pool = $pool.Value }
+        $pool = ConvertFrom-CaseBookIisValue (Get-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool)
         if (-not $pool) { return $null }
-        $type = [string](Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType)
+        $type = ConvertFrom-CaseBookIisValue (Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.identityType)
         switch ($type) {
             'LocalSystem'    { return New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18') }
             'LocalService'   { return New-Object System.Security.Principal.SecurityIdentifier('S-1-5-19') }
             'NetworkService' { return New-Object System.Security.Principal.SecurityIdentifier('S-1-5-20') }
-            'SpecificUser'   { $account = [string](Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.userName) }
+            'SpecificUser'   { $account = ConvertFrom-CaseBookIisValue (Get-ItemProperty "IIS:\AppPools\$pool" -Name processModel.userName) }
             default          { $account = "IIS AppPool\$pool" }   # ApplicationPoolIdentity
         }
         if (-not $account) { return $null }

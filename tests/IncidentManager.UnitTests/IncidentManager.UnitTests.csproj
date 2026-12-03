@@ -25,6 +25,8 @@
     <ProjectReference Include="..\..\src\IncidentManager.Domain\IncidentManager.Domain.csproj" />
     <ProjectReference Include="..\..\src\IncidentManager.Application\IncidentManager.Application.csproj" />
     <ProjectReference Include="..\..\src\IncidentManager.Infrastructure\IncidentManager.Infrastructure.csproj" />
+    <!-- For its built assembly only: DeployScriptTests checks the upgrade reads a build's migration ids from it. -->
+    <ProjectReference Include="..\..\src\IncidentManager.Migrations.SqlServer\IncidentManager.Migrations.SqlServer.csproj" />
   </ItemGroup>
 
   <!-- How tests wait (Waits.Until, Waits.Hang), shared by both test projects. -->
