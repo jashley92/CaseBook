@@ -33,6 +33,11 @@ worse.
 | **Find and the case-list search** (CAP-22) | Find sends one query per kind on every command-bar keystroke (debounced); the case list searches about a dozen kinds of text per case. Without full-text, each word is `LIKE '%word%'` over every row. Measured by `FindThroughputTests` on SQL Server 2022 without Full-Text Search, 500 cases with 50,000 entries and notes: **about 350 ms** a keystroke for Find, **about 2.3 s** for a case-list search. With SQL Server Full-Text Search the free-text columns are matched from full-text indexes (`CONTAINS`, word prefixes) instead of a scan ([OPERATIONS.md §9](../operations/full-text-search.md#9-full-text-search-on-sql-server-cap-22)). | Measured 2026-10-18 on SQL Server 2022 **with** Full-Text Search (500 cases, 25,000 entries): Find **about 215 ms** a keystroke (substring on the same data: about 340 ms), case-list search **277 ms** (substring: about 2.0 s). Entities, case numbers and indicators stay substring scans (they're smaller). A new searched text column should be added to `FullTextSchema` and to a migration, unless its words are usually joined by `_` or `-` (a file name), which the word breaker keeps whole. `Search:Mode` `Substring` gives up the index for a site that needs those found. |
 | **Graph** | vis-network in the browser; positions saved per drag. | Hundreds of nodes get slow to lay out. |
 
+The Desk, opening a case, Find and the Cases list are held to a **query budget** on every PR (CAP-46): their round
+trips, saves, rows written and rows read on a fixed seed, against `Golden/query-budget.json`. A change that adds a
+query per row or reads a whole table fails CI with the number that grew named. See
+[development/testing.md](../development/testing.md#the-query-budget) for how to accept a deliberate change.
+
 ## Database
 
 - Indexes exist for the common filters: case number (unique), classification, phase, archived, and per-child
