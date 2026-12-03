@@ -136,11 +136,11 @@ public sealed class PerformanceMonitor
         private double Percentile(double p)
         {
             if (_count == 0) return 0;
+            // The first bin whose running total reaches the rank; the rank is at most the count, so one does.
             var rank = (long)Math.Ceiling(p * _count);
-            long seen = 0;
-            for (var b = 0; b < Bins; b++)
-                if ((seen += _counts[b]) >= rank) return Math.Min(Edges[b], _max);
-            return _max;
+            var b = 0;
+            for (var seen = _counts[0]; seen < rank; seen += _counts[++b]) { }
+            return Math.Min(Edges[b], _max);
         }
     }
 }

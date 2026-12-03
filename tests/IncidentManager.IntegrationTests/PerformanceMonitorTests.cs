@@ -1,10 +1,12 @@
 using System.Data.Common;
+using System.Globalization;
 using AwesomeAssertions;
 using IncidentManager.Application.Admin;
 using IncidentManager.Application.Ops;
 using IncidentManager.Application.Security;
 using IncidentManager.Infrastructure.Persistence.Interceptors;
 using IncidentManager.Web.Ops;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -91,6 +93,27 @@ public sealed class PerformanceMonitorTests
     }
 
     [Fact]
+    public async Task Every_kind_of_command_is_timed_reads_and_scalars_sync_and_async()
+    {
+        var monitor = new PerformanceMonitor(new FixedClock(Start));
+        var log = new ListLogger<SlowCommandInterceptor>();
+        var interceptor = new SlowCommandInterceptor(monitor, new TestOptionsMonitor<PerformanceOptions>(new PerformanceOptions()), log);
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1";
+        var slow = Executed(connection, command, TimeSpan.FromSeconds(2));
+
+        interceptor.ReaderExecuted(command, slow, null!).Should().BeNull("the result passes through");
+        (await interceptor.ReaderExecutedAsync(command, slow, null!)).Should().BeNull();
+        interceptor.ScalarExecuted(command, slow, 7).Should().Be(7);
+        (await interceptor.ScalarExecutedAsync(command, slow, 8)).Should().Be(8);
+        (await interceptor.NonQueryExecutedAsync(command, slow, 3)).Should().Be(3);
+
+        monitor.Summary(TimedKind.DbCommand).Single().Count.Should().Be(5);
+        log.Entries.Should().HaveCount(5).And.OnlyContain(e => e.Id.Id == SecurityEventIds.SlowDatabaseCommand);
+    }
+
+    [Fact]
     public async Task A_slow_request_is_logged_by_its_route_and_never_its_path_or_query()
     {
         var monitor = new PerformanceMonitor(new FixedClock(Start));
@@ -119,6 +142,119 @@ public sealed class PerformanceMonitorTests
     }
 
     [Theory]
+    [InlineData("/cases/new", "cases/new", 30, 1, true, "GET /cases/new")]                 // over the threshold: logged by its route
+    [InlineData("/cases/new", "cases/new", 0, 60_000, false, null)]                        // quick: timed, not logged
+    [InlineData("/cases/new", "cases/new", 30, 0, false, null)]                            // 0 turns the warning off
+    [InlineData("/css/app.css", null, 30, 1, true, "GET (static file)")]                   // no endpoint, a file
+    [InlineData("/no-such-page", null, 30, 1, true, "GET (no route)")]                      // no endpoint, no file
+    public async Task A_request_is_timed_by_its_route_and_logged_only_over_the_threshold(string path, string? route, int delayMs,
+        int thresholdMs, bool logged, string? what)
+    {
+        var monitor = new PerformanceMonitor(new FixedClock(Start));
+        var log = new ListLogger<RequestTimingMiddleware>();
+        var options = new TestOptionsMonitor<PerformanceOptions>(new PerformanceOptions { SlowPageMs = thresholdMs });
+        var middleware = new RequestTimingMiddleware(async ctx =>
+        {
+            if (route is not null)
+                ctx.SetEndpoint(new RouteEndpoint(_ => Task.CompletedTask, RoutePatternFactory.Parse(route), 0, null, route));
+            if (delayMs > 0) await Task.Delay(delayMs);
+        }, monitor, options, log);
+        var http = new DefaultHttpContext();
+        http.Request.Method = "GET";
+        http.Request.Path = path;
+
+        await middleware.InvokeAsync(http);
+
+        monitor.Summary(TimedKind.Request)[0].Count.Should().Be(1, "every request is timed");
+        if (logged)
+        {
+            log.Entries.Should().ContainSingle().Which.Id.Id.Should().Be(SecurityEventIds.SlowRequest);
+            monitor.SlowOnes(TimedKind.Request).Should().ContainSingle().Which.What.Should().Be(what);
+        }
+        else
+        {
+            log.Entries.Should().BeEmpty();
+            monitor.SlowOnes(TimedKind.Request).Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task A_request_that_throws_is_still_timed()
+    {
+        var monitor = new PerformanceMonitor(new FixedClock(Start));
+        var middleware = new RequestTimingMiddleware(_ => throw new InvalidOperationException("boom"), monitor,
+            new TestOptionsMonitor<PerformanceOptions>(new PerformanceOptions()), new ListLogger<RequestTimingMiddleware>());
+        var http = new DefaultHttpContext();
+        http.Request.Path = "/desk";
+
+        await ((Func<Task>)(() => middleware.InvokeAsync(http))).Should().ThrowAsync<InvalidOperationException>();
+        monitor.Summary(TimedKind.Request)[0].Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_page_event_is_timed_by_its_page_and_a_slow_one_logged_without_its_query_or_ids()
+    {
+        var monitor = new PerformanceMonitor(new FixedClock(Start));
+        var log = new ListLogger<PageTimingCircuitHandler>();
+        var options = new TestOptionsMonitor<PerformanceOptions>(new PerformanceOptions { SlowPageMs = 1 });
+        var nav = new TestNavigation("https://casebook.contoso.example/", "https://casebook.contoso.example/cases/2026-07_Payroll?tab=notes");
+        var handler = new PageTimingCircuitHandler(monitor, nav, options, log);
+        var slow = handler.CreateInboundActivityHandler(async _ => await Task.Delay(30));
+
+        await slow(null!);
+
+        var entry = log.Entries.Should().ContainSingle().Subject;
+        entry.Id.Id.Should().Be(SecurityEventIds.SlowPageEvent);
+        entry.Message.Should().Contain("/cases/{id}").And.NotContain("Payroll").And.NotContain("notes");
+        monitor.SlowOnes(TimedKind.PageEvent).Should().ContainSingle().Which.What.Should().Be("/cases/{id}");
+
+        // Another event on the same page reuses its name; after a navigation the new page is named.
+        options.CurrentValue = new PerformanceOptions { SlowPageMs = 0 };
+        await slow(null!);
+        nav.GoTo("https://casebook.contoso.example/find?q=jdoe");
+        await handler.CreateInboundActivityHandler(_ => Task.CompletedTask)(null!);
+        log.Entries.Should().HaveCount(1, "0 turns the warning off");
+        monitor.Summary(TimedKind.PageEvent).Select(r => (r.Name, r.Count)).Should().Equal((PerformanceMonitor.All, 3L), ("/cases/{id}", 2L), ("/find", 1L));
+    }
+
+    [Fact]
+    public async Task A_page_event_before_the_circuit_knows_its_address_is_starting_and_one_that_throws_is_still_timed()
+    {
+        var monitor = new PerformanceMonitor(new FixedClock(Start));
+        var handler = new PageTimingCircuitHandler(monitor, new TestNavigation(null, null),
+            new TestOptionsMonitor<PerformanceOptions>(new PerformanceOptions()), new ListLogger<PageTimingCircuitHandler>());
+
+        await handler.CreateInboundActivityHandler(_ => Task.CompletedTask)(null!);
+        await ((Func<Task>)(() => handler.CreateInboundActivityHandler(_ => throw new InvalidOperationException("boom"))(null!)))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        monitor.Summary(TimedKind.PageEvent).Select(r => (r.Name, r.Count)).Should().Equal((PerformanceMonitor.All, 2L), ("(starting)", 2L));
+    }
+
+    [Fact]
+    public void A_negative_or_missing_duration_counts_as_zero()
+    {
+        var monitor = new PerformanceMonitor(new FixedClock(Start));
+        monitor.Record(TimedKind.DbCommand, null, -5);
+        monitor.Record(TimedKind.DbCommand, null, double.NaN);
+        var all = monitor.Summary(TimedKind.DbCommand).Single();
+        (all.Count, all.MaxMs, all.P95Ms).Should().Be((2L, 0d, 0d));
+    }
+
+    /// <summary>A NavigationManager a test points at an address, or leaves uninitialized (as a circuit is before it starts).</summary>
+    private sealed class TestNavigation : NavigationManager
+    {
+        public TestNavigation(string? baseUri, string? uri)
+        {
+            if (baseUri is not null) Initialize(baseUri, uri!);
+        }
+
+        public void GoTo(string uri) => Uri = uri;
+
+        protected override void NavigateToCore(string uri, bool forceLoad) => Uri = ToAbsoluteUri(uri).ToString();
+    }
+
+    [Theory]
     [InlineData("find?q=evil.example.net", "/find")]
     [InlineData("cases/6f1c2a8e-1d7b-4a43-9a7e-0b7f0d1c2e3f", "/cases/{id}")]
     [InlineData("cases/2026-07_Takeover#timeline", "/cases/{id}")]
@@ -130,8 +266,8 @@ public sealed class PerformanceMonitorTests
     [Fact]
     public void The_thresholds_are_admin_settings_whose_defaults_match_the_code()
     {
-        SettingsCatalog.ByKey["Diagnostics:SlowSqlMs"].Default.Should().Be(PerformanceOptions.DefaultSlowSqlMs.ToString());
-        SettingsCatalog.ByKey["Diagnostics:SlowPageMs"].Default.Should().Be(PerformanceOptions.DefaultSlowPageMs.ToString());
+        SettingsCatalog.ByKey["Diagnostics:SlowSqlMs"].Default.Should().Be(PerformanceOptions.DefaultSlowSqlMs.ToString(CultureInfo.InvariantCulture));
+        SettingsCatalog.ByKey["Diagnostics:SlowPageMs"].Default.Should().Be(PerformanceOptions.DefaultSlowPageMs.ToString(CultureInfo.InvariantCulture));
         SettingsCatalog.EffectOf("Diagnostics:SlowSqlMs").Should().Be(SettingEffect.Immediate);
     }
 
