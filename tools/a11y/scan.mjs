@@ -186,6 +186,15 @@ function unstyledInPage() {
   return [...found].map(([cls, at]) => ({ cls, at }));
 }
 
+/** Spaces every letter and word out by .06em (a constructed sheet: the CSP blocks a <style> tag), or takes it off. */
+function widenLetters(on) {
+  if (!on) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => !s.imWide); return; }
+  const sheet = new CSSStyleSheet();
+  sheet.imWide = true;
+  sheet.replaceSync('body * { letter-spacing: 0.06em !important; word-spacing: 0.06em !important; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}
+
 /** Whether the page is wider than its window, and what sticks out: the outermost elements past the right edge. */
 function sidewaysInPage() {
   const root = document.scrollingElement;
@@ -320,6 +329,9 @@ async function main() {
         fail(`class "${u.cls}" has no style (on ${u.at}); style it, drop it, or list it in unstyled-classes.json if it's a hook`);
       }
 
+      // Wider letters for the layout check: the CI runner's Linux fonts set the same words wider than a desktop's
+      // (a 6px overrun in CI was clean on Windows), so a page must still fit with every letter spaced out.
+      await page.evaluate(widenLetters, true);
       for (const width of WIDTHS) {
         if (width !== WIDTHS[0]) {
           await page.setViewportSize({ width, height: HEIGHT });
@@ -331,6 +343,7 @@ async function main() {
           fail(`scrolls sideways at ${width}px, by ${s.by}px: ${s.out.join(', ') || 'nothing found past the edge'}`);
         }
       }
+      await page.evaluate(widenLetters, false);
       if (pageErrors.length) fail(`script error: ${[...new Set(pageErrors)].join('; ')}`);
 
       const n = result.violations.reduce((k, v) => k + v.nodes.length, 0);

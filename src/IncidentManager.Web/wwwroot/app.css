@@ -1096,6 +1096,7 @@ summary { min-height: 1.5rem; }
     font-size: var(--im-text-xs);
     line-height: 1.2;
     padding: 0.22rem 0.7rem;
+    min-height: 24px;   /* WCAG 2.5.8, whatever the font */
     cursor: pointer;
     font-variant-numeric: tabular-nums;
 }
@@ -2827,7 +2828,8 @@ html[data-tl-docked] .tl-composer-actions { position: sticky; bottom: 0; z-index
 .killchain-strip { display: flex; align-items: baseline; gap: 0.25rem 0.75rem; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--im-text); text-align: left; }
 .killchain-wrap:not(.killchain-collapsed) .killchain-strip { margin-bottom: 0.35rem; }
 /* Folded it stays one line; on a narrow column the title and count alone are wider than that, so Show/Hide drops below. */
-@media (max-width: 767.98px) { .killchain-strip { flex-wrap: wrap; } }
+.killchain-strip-title { white-space: nowrap; }
+@media (max-width: 767.98px) { .killchain-strip { flex-wrap: wrap; } .killchain-strip-title { white-space: normal; } }
 .killchain-strip-tactics { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 /* Each step's tactic in its hue, mixed into the text colour: 5:1 or better in both themes (the hue alone, 1.5:1). */
 .killchain-tac { color: color-mix(in srgb, var(--tac) 45%, var(--im-text)); }
@@ -3388,11 +3390,13 @@ a.im-find-quote:hover { text-decoration: underline; }
 .im-casetab-pin { color: var(--im-accent); font-size: var(--im-text-xs); }
 .im-casetab-clock { width: .45rem; height: .45rem; border-radius: 50%; background: var(--im-warn); flex: 0 0 auto; }
 .im-casetab-clock.is-breached { background: var(--im-danger); }
-.im-casetab-x { border: 0; background: none; color: var(--im-text-muted); padding: .15rem .3rem; line-height: 1; border-radius: var(--im-radius-sm, 4px); }
+/* WCAG 2.5.8: 24px each way whatever the font (padding alone came to 23.6 by 18.7px with the CI runner's fonts). */
+.im-casetab-x { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px;
+    border: 0; background: none; color: var(--im-text-muted); padding: 0 .3rem; line-height: 1; border-radius: var(--im-radius-sm, 4px); }
 .im-casetab-x:hover { color: var(--im-text); background: var(--im-surface-2); }
 .im-casetab-x:focus-visible { outline: 2px solid var(--im-focus); outline-offset: -2px; }
 .im-casetab:not(:hover):not(:focus-within) .im-casetab-split { display: none; }
-.im-casetab.is-beside:not(:hover):not(:focus-within) .im-casetab-split { display: inline-block; }
+.im-casetab.is-beside:not(:hover):not(:focus-within) .im-casetab-split { display: inline-flex; }
 @media (max-width: 767.98px) { .im-casetabs { display: none; } }
 
 .im-beside { --im-beside-w: min(38rem, 40vw); position: fixed; top: 3.5rem; right: 0; bottom: 0; width: var(--im-beside-w); z-index: var(--im-z-sticky);
@@ -3524,6 +3528,12 @@ a.im-find-quote:hover { text-decoration: underline; }
 
 /* DataTable: sticky header, quiet rows, actions on hover/focus (always on touch), a pager. */
 .im-c-table-wrap { min-width: 0; }
+/* WCAG 2.5.8: a button with its padding taken off (py-0, a table row's Edit or Remove) is still 24px tall; its height
+   came from the line alone, 23px with the CI runner's fonts. Centred, so the words stay in the middle. */
+/* A long unbroken value in a table cell (a path, a hash, an address in What changed) breaks rather than widening the
+   table past the page, at every width: at 1440px the integrity trail's What changed ran 190px past the edge. */
+.im-main .table td { overflow-wrap: anywhere; }
+.btn.py-0 { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; }
 /* A box that scrolls sideways is the containing block for what is absolutely placed inside it (the visually-hidden
    header words, say); otherwise those escape the scroll and widen the whole page. */
 .im-c-table-wrap, .table-responsive, [data-im-scroller] { position: relative; }
@@ -3629,7 +3639,6 @@ tr:hover > .im-row-act > *, tr:focus-within > .im-row-act > *, .im-row-act > [ar
     .im-c-table > thead > tr > th { position: static; }
     .im-tabbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
     .im-tabbar::-webkit-scrollbar { display: none; }
-    .im-main .table td { overflow-wrap: anywhere; }
     /* A plain table (no scrolling wrapper) scrolls inside itself too. */
     .im-main table.table:not(.im-c-table) { display: block; overflow-x: auto; }
 

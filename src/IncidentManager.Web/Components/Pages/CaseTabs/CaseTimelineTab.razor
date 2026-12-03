@@ -563,7 +563,7 @@
     <div class="killchain-wrap mb-3 @(_showKillChain ? "" : "killchain-collapsed")">
         @* INV-26: folded, it's one line — the tactics in order — so the history below stays in view. *@
         <button type="button" class="killchain-strip" aria-expanded="@Ui.Aria(_showKillChain)" @onclick="ToggleKillChain">
-            <span class="fw-semibold small text-nowrap"><span class="bi bi-diagram-3 me-1" aria-hidden="true"></span>@ChainTitle(tlChain)</span>
+            <span class="fw-semibold small killchain-strip-title"><span class="bi bi-diagram-3 me-1" aria-hidden="true"></span>@ChainTitle(tlChain)</span>
             <span class="text-muted small text-nowrap">@IncidentManager.Application.Common.Plural.Of(tlChain.Count, "step")</span>
             @if (!_showKillChain)
             {
