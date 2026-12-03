@@ -63,6 +63,16 @@
         @if (_period == Current) { <strong>This quarter is still in progress.</strong> }
     </p>
 
+    @* CAP-43: what moved against the previous quarter, in plain sentences (neutral wording, ADR 0012). Nothing when the
+       previous quarter has no data or nothing moved past the thresholds. *@
+    @if (ProgramHighlights.From(r) is { Count: > 0 } moved)
+    {
+        <section class="im-card mb-3" aria-labelledby="pr-moved-title">
+            <h3 class="h6 mb-1" id="pr-moved-title">What moved since @r.Period.Previous.Label</h3>
+            <p class="mb-0">@string.Join(" ", moved)</p>
+        </section>
+    }
+
     <div class="row g-3">
         <div class="col-lg-6">
             <section class="im-card h-100">
