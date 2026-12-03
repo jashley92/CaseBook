@@ -50,6 +50,19 @@ public sealed class CircuitTransportTracker(CircuitTransportCounts counts) : Cir
     /// <summary>The transport of this circuit's connection, or null when it isn't known (before it connects).</summary>
     public HttpTransportType? Transport { get; private set; }
 
+    // Pages open now, for activity.json (ActivityFileHostedService), which the upgrade reads before it stops the site.
+    public override Task OnCircuitOpenedAsync(Circuit circuit, CancellationToken cancellationToken)
+    {
+        counts.CircuitOpened();
+        return Task.CompletedTask;
+    }
+
+    public override Task OnCircuitClosedAsync(Circuit circuit, CancellationToken cancellationToken)
+    {
+        counts.CircuitClosed();
+        return Task.CompletedTask;
+    }
+
     public override Task OnConnectionUpAsync(Circuit circuit, CancellationToken cancellationToken)
     {
         Observe(CircuitTransportHubFilter.Current);
@@ -83,6 +96,14 @@ public sealed class CircuitTransportCounts(IClock clock)
     private long _serverSentEvents;
     private long _longPolling;
     private long _unknown;
+    private long _open;
+
+    /// <summary>Circuits open now: one per browser tab on CaseBook, until it closes or its connection is given up.</summary>
+    public long OpenNow => Math.Max(0, Interlocked.Read(ref _open));
+
+    public void CircuitOpened() => Interlocked.Increment(ref _open);
+
+    public void CircuitClosed() => Interlocked.Decrement(ref _open);
 
     public void Record(HttpTransportType? transport)
     {

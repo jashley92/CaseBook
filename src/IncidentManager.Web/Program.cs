@@ -19,6 +19,12 @@ using Microsoft.EntityFrameworkCore;
 // BUG-547: first, before any thread or service starts, so the server's culture never reaches a date or a number.
 IncidentManager.Web.Services.AppCulture.Pin();
 
+// --verify-database: checks a database this build would run on (the restore drill, a DBA), then exits without starting.
+if (await IncidentManager.Infrastructure.Persistence.DatabaseVerifier.RunIfAskedAsync(args, Console.Out) is { } verified)
+{
+    Environment.Exit(verified);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Don't advertise the server implementation.
@@ -37,6 +43,9 @@ builder.Services.AddSignalR(o => Microsoft.AspNetCore.SignalR.HubOptionsExtensio
 builder.Services.AddSingleton<IncidentManager.Web.Realtime.CircuitTransportHubFilter>();
 builder.Services.AddSingleton<IncidentManager.Web.Realtime.CircuitTransportCounts>();
 builder.Services.AddScoped<IncidentManager.Web.Realtime.CircuitTransportTracker>();
+// Each person's Windows sign-in protocol (Kerberos, or NTLM where it falls back) since start-up, for Diagnostics:
+// recorded by SignInProtocolMiddleware.
+builder.Services.AddSingleton<IncidentManager.Web.Security.SignInProtocols>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>(
     sp => sp.GetRequiredService<IncidentManager.Web.Realtime.CircuitTransportTracker>());
 
@@ -95,6 +104,8 @@ builder.Services.AddSingleton<IncidentManager.Infrastructure.Persistence.DbProce
 builder.Services.AddSingleton<IncidentManager.Application.Abstractions.IProcessLease>(
     sp => sp.GetRequiredService<IncidentManager.Infrastructure.Persistence.DbProcessLease>());
 builder.Services.AddHostedService<ProcessLeaseHostedService>();
+// activity.json: how many pages are open, for Upgrade-CaseBook.ps1 to warn before it stops the site.
+builder.Services.AddHostedService<IncidentManager.Web.BackgroundJobs.ActivityFileHostedService>();
 
 // --- Scheduled audit-chain verify/seal job ---
 builder.Services.Configure<AutoSealOptions>(builder.Configuration.GetSection("Integrity:AutoSeal"));
@@ -673,6 +684,7 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseMiddleware<UserMirrorMiddleware>();
+app.UseMiddleware<IncidentManager.Web.Security.SignInProtocolMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
 // After auth so the limiter partitions per authenticated user (F-13).

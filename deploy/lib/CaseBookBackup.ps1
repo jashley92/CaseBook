@@ -130,11 +130,50 @@ function Invoke-CaseBookSqlQuery {
 # A SQL Server identifier, bracketed and with any closing bracket doubled.
 function Get-SqlName([string] $Name) { return '[' + $Name.Replace(']', ']]') + ']' }
 
+# Why the restore drill may not use $Scratch as its scratch database, or $null when it may. The drill drops and
+# replaces its scratch database, so the live database's name is refused on any instance: an instance can be named many
+# ways ('.', localhost, its FQDN, an alias), so comparing instance names can't prove two are different servers. Compared
+# as SQL Server compares names under the usual case-insensitive collation.
+function Get-CaseBookScratchRefusal([string] $Scratch, [string] $LiveName) {
+    if (-not "$Scratch".Trim()) { return "-ScratchDatabase is empty. Give the drill a database name of its own, or leave it out." }
+    if ("$Scratch".Trim() -ieq "$LiveName".Trim()) {
+        return ("The scratch database can't be named '$Scratch': that's the live database's name ($LiveName), and the drill " +
+                "drops and replaces its scratch database. Nothing has been changed. Give -ScratchDatabase another name, or " +
+                "leave it out to use CaseBook_RestoreDrill.")
+    }
+    return $null
+}
+
+# The restore drill marks the scratch database it restores with a database-level extended property, and replaces an
+# existing database of that name only when it carries the mark: a name given by hand can be another install's live
+# database on a shared instance, and a drill's restore is then the only proof the database is a drill's.
+function Get-CaseBookDrillMarkerName { return 'CaseBookRestoreDrill' }
+
+# The SQL that marks $Database as a drill's scratch database.
+function Get-CaseBookDrillMarkerSql([string] $Database) {
+    return "EXEC $(Get-SqlName $Database).sys.sp_addextendedproperty @name = N'$(Get-CaseBookDrillMarkerName)', @value = N'1';"
+}
+
+# The SQL that counts the mark on $Database (0 or 1).
+function Get-CaseBookDrillMarkerQuery([string] $Database) {
+    return "SELECT COUNT(*) FROM $(Get-SqlName $Database).sys.extended_properties WHERE class = 0 AND name = N'$(Get-CaseBookDrillMarkerName)'"
+}
+
+# Why the drill may not drop the existing database $Scratch, or $null when it carries the drill's mark.
+function Get-CaseBookScratchDropRefusal([string] $Scratch, [string] $SqlInstance, [bool] $Marked) {
+    if ($Marked) { return $null }
+    return ("$SqlInstance already has a database named $Scratch, and it isn't one a restore drill made (it lacks the " +
+            "$(Get-CaseBookDrillMarkerName) mark), so the drill won't drop it: it may be another install's database. Nothing " +
+            "has been changed. Give -ScratchDatabase a name no database has, or leave it out to use CaseBook_RestoreDrill. " +
+            "If it's a scratch database left by a drill from before the mark, drop it yourself once you've checked.")
+}
+
 # Copies a folder with robocopy; returns its file count and bytes. Robocopy's exit codes 0-7 are success.
 function Copy-CaseBookFolder {
     param([Parameter(Mandatory)] [string] $From, [Parameter(Mandatory)] [string] $To, [string[]] $ExcludeDirs = @())
     New-Item -ItemType Directory -Force -Path $To | Out-Null
-    $rcArgs = @($From, $To, '/E', '/COPY:DAT', '/DCOPY:T', '/R:2', '/W:5', '/NP', '/NFL', '/NDL', '/NJH', '/NJS')
+    # activity.json is the app's heartbeat for Upgrade-CaseBook.ps1 (ActivityFileHostedService), not data.
+    $rcArgs = @($From, $To, '/E', '/COPY:DAT', '/DCOPY:T', '/R:2', '/W:5', '/NP', '/NFL', '/NDL', '/NJH', '/NJS', '/XF', 'activity.json')
     if ($ExcludeDirs.Count) { $rcArgs += "/XD"; $rcArgs += $ExcludeDirs }
     & robocopy @rcArgs | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying $From to $To failed (robocopy exit $LASTEXITCODE)." }

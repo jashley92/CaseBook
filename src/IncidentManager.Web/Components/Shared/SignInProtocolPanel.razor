@@ -1,0 +1,60 @@
+@* Diagnostics: whether this admin's Windows sign-in used Kerberos or NTLM, and everyone's since start-up. Negotiate falls
+   back to NTLM without saying so (SignInProtocols.cs says when and how it's read). *@
+@using IncidentManager.Web.Security
+@inject SignInProtocols Protocols
+@inject IncidentManager.Application.Abstractions.ICurrentUser User
+
+@{
+    var yours = Protocols.For(User.UserId);
+    var counts = Protocols.Snapshot();
+    var ntlmHosts = Protocols.NtlmHosts();
+    var ntlm = counts.Where(c => c.Protocol == SignInProtocol.Ntlm).Sum(c => c.People);
+    var fixHost = ntlmHosts.Count > 0 ? ntlmHosts[0] : yours?.Host;
+}
+<table class="table table-sm">
+    <tbody>
+        <tr>
+            <td style="width:32%">Your sign-in</td>
+            <td>
+                @if (yours is null)
+                {
+                    <span class="im-badge im-b-neutral">Not seen</span>
+                    <span class="small text-muted ms-2">not a Windows sign-in, or none since start-up</span>
+                }
+                else if (yours.Protocol == SignInProtocol.Kerberos)
+                {
+                    <span class="im-badge im-b-ok">Kerberos</span>
+                }
+                else if (yours.Protocol == SignInProtocol.Ntlm)
+                {
+                    <span class="im-badge im-b-warn">NTLM</span>
+                    <span class="small text-muted ms-2">not Kerberos: Windows fell back to it.</span>
+                }
+                else
+                {
+                    <span class="im-badge im-b-neutral">Not known</span>
+                    <span class="small text-muted ms-2">Windows didn't say; reload the page to check again</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(yours?.Host)) { <span class="small text-muted ms-2">at @yours.Host</span> }
+            </td>
+        </tr>
+        <tr>
+            <td>People since start-up</td>
+            <td>
+                <span class="small">@string.Join(" · ", counts.Where((c, i) => i < 2 || c.People > 0).Select(c => $"{c.Name}: {c.People:N0}"))</span>
+                @if (ntlm > 0 && ntlmHosts.Count > 0)
+                {
+                    <div class="small text-muted mt-1">NTLM at @string.Join(", ", ntlmHosts.Take(3))</div>
+                }
+            </td>
+        </tr>
+    </tbody>
+</table>
+<p class="small text-muted">
+    Each person's latest sign-in. Windows tries Kerberos and falls back to NTLM without saying so: NTLM is slower, can't be
+    passed on to other servers, and many domains are turning it off.
+    @if (ntlm > 0 || yours?.Protocol == SignInProtocol.Ntlm)
+    {
+        <text> @SignInProtocols.Fix(fixHost, SignInProtocols.MachineAccount)</text>
+    }
+</p>

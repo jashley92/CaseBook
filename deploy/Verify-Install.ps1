@@ -16,6 +16,8 @@
       * POST-INSTALL smoke test (-Url) - confirms the app pool is running and the site
         answers 200 over Windows integrated auth (the original behaviour), and that /api,
         /health, /branding/logo and /agenda/feed.ics reach the app without a sign-in. It also
+        warns when a host name the site answers to has no Kerberos SPN on the account that
+        decrypts its tickets (sign-in then falls back to NTLM), with the setspn command. It
         checks the IIS WebSocket Protocol feature is installed and on for the site, and tries a
         real WebSocket handshake to the app's /_blazor endpoint, signed in, through -Url (so
         through any reverse proxy or load balancer in front).
@@ -278,6 +280,11 @@ if ($ConfigFile) {
 
 # ============================= POST-INSTALL SMOKE TEST ========================
 if ($Url) {
+    # The pool, site, WebSocket and Kerberos checks read IIS through the IIS: drive, which PowerShell 7 doesn't have:
+    # there they would warn about what they couldn't read rather than check it. (The readiness checks above run anywhere.)
+    if ((Get-Command Get-CaseBookEditionRefusal -ErrorAction SilentlyContinue) -and (Get-CaseBookEditionRefusal 'Verify-Install.ps1 -Url')) {
+        throw (Get-CaseBookEditionRefusal 'Verify-Install.ps1 -Url')
+    }
     Write-Host "`nPost-install smoke test ($Url)" -ForegroundColor Cyan
     $pool = if ($AppPoolName) { $AppPoolName }
             elseif ($cfg -and -not [string]::IsNullOrWhiteSpace([string]$cfg.AppPoolName)) { [string]$cfg.AppPoolName }
@@ -395,6 +402,23 @@ if ($Url) {
             } catch { Bad "$($c.Path) request failed: $($_.Exception.Message)" }
         }
     } finally { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $prevCallback }
+
+    # 4b. Kerberos: an HTTP/<host> SPN on the account that decrypts the tickets, for each host name the site answers to. A
+    #     warning, not a failure: without it sign-in still works, over NTLM, and the signed-in check above says if it doesn't.
+    $kerberosSite = if ($SiteName) { $SiteName }
+                    elseif ($cfg -and -not [string]::IsNullOrWhiteSpace([string]$cfg.SiteName)) { [string]$cfg.SiteName }
+                    else { 'CaseBook' }
+    $kerberosLib = Join-Path $PSScriptRoot 'lib\CaseBookKerberos.ps1'
+    if (Test-Path $kerberosLib) {
+        try {
+            . $kerberosLib
+            Import-Module WebAdministration -ErrorAction Stop
+            foreach ($k in @(Test-CaseBookKerberosSpns -SiteName $kerberosSite -AppPoolName $pool)) {
+                if ($k.State -eq 'ok') { Ok "Kerberos: $($k.Message)" }
+                else { Warn "Kerberos: $($k.Message) $($k.Fix)" }
+            }
+        } catch { Warn "Couldn't check the Kerberos SPN ($($_.Exception.Message)). Check it with setspn -Q HTTP/<host name>." }
+    }
 
     # 5. WebSockets. Blazor Server runs each browser tab's connection over a WebSocket; without one the browser falls back
     #    to long polling (a request for every keystroke: many xhr "_blazor?id=" rows in its Network tab). Three causes, in

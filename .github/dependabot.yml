@@ -35,6 +35,13 @@ updates:
     # Low-risk minor/patch bumps arrive as one grouped PR; majors come individually so their
     # potential breaking changes get reviewed on their own.
     groups:
+      # EF Core is pinned to an exact version, and the dotnet-ef tool in .config/dotnet-tools.json must
+      # match it or every `dotnet ef` run warns. This group comes first so the packages and the tool
+      # always move together in one PR (Dependabot puts a dependency in the first group it matches).
+      ef-core:
+        patterns:
+          - "Microsoft.EntityFrameworkCore*"
+          - "dotnet-ef"
       nuget-minor-patch:
         update-types:
           - "minor"

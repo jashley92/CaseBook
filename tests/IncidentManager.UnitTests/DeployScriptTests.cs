@@ -36,6 +36,54 @@ public partial class DeployScriptTests
     }
 
     [Fact]
+    public void The_SPN_check_names_the_account_that_decrypts_and_the_setspn_that_fixes_it()
+    {
+        // Upgrade-CaseBook.ps1 and Verify-Install.ps1 warn, never stop, when HTTP/<host> isn't on the account IIS decrypts
+        // Kerberos tickets with: browsers then sign in with NTLM, or fail where the SPN is on another account.
+        var r = Run("""
+            . (Join-Path (Join-Path $deploy 'lib') 'CaseBookKerberos.ps1')
+            $computer = Get-CaseBookTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'false' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $unread = Get-CaseBookTicketAccount -UseKernelMode $null -UseAppPoolCredentials $null -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $pool = Get-CaseBookTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'true' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $userMode = Get-CaseBookTicketAccount -UseKernelMode 'false' -UseAppPoolCredentials 'false' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-casebook$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $builtIn = Get-CaseBookTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'true' -PoolIdentityType 'ApplicationPoolIdentity' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $v = { param($owners, $err) Get-CaseBookSpnVerdict -HostName 'casebook.contoso.com' -Expected $computer -Owners $owners -LookupError $err }
+            ConvertTo-Json -Compress -Depth 4 -InputObject ([ordered]@{
+                hosts = @(Get-CaseBookBindingHostNames @('*:443:CaseBook.Contoso.com', '*:80:casebook.contoso.com', '*:80:', '10.0.0.5:443:10.0.0.5', '*:443:*.contoso.com', '[::1]:80:[::1]'))
+                accounts = @($computer.Account, $unread.Account, $pool.Account, $userMode.Account, $builtIn.Account)
+                sams = @($computer.Sam, $pool.Sam)
+                ok = & $v @('WEB01$') $null
+                missing = & $v @() $null
+                elsewhere = & $v @('svc-other$') $null
+                duplicate = & $v @('WEB01$', 'svc-other$') $null
+                unknown = & $v @() 'The server is not operational.'
+            })
+            """);
+        r.GetProperty("hosts").EnumerateArray().Select(h => h.GetString()).Should().Equal("casebook.contoso.com");
+        r.GetProperty("accounts").EnumerateArray().Select(a => a.GetString()).Should().Equal(
+            @"CONTOSO\WEB01$", @"CONTOSO\WEB01$", @"CONTOSO\svc-casebook$", @"CONTOSO\svc-casebook$", @"CONTOSO\WEB01$");
+        r.GetProperty("sams").EnumerateArray().Select(a => a.GetString()).Should().Equal("WEB01$", "svc-casebook$");
+
+        string State(string name) => r.GetProperty(name).GetProperty("State").GetString()!;
+        string Fix(string name) => r.GetProperty(name).GetProperty("Fix").GetString() ?? "";
+        State("ok").Should().Be("ok");
+        r.GetProperty("ok").GetProperty("Fix").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        State("missing").Should().Be("missing");
+        Fix("missing").Should().Contain(@"setspn -S HTTP/casebook.contoso.com CONTOSO\WEB01$");
+        State("elsewhere").Should().Be("elsewhere");
+        Fix("elsewhere").Should().Contain("setspn -D HTTP/casebook.contoso.com svc-other$").And.Contain(@"setspn -S HTTP/casebook.contoso.com CONTOSO\WEB01$");
+        State("duplicate").Should().Be("duplicate");
+        Fix("duplicate").Should().Contain("setspn -D HTTP/casebook.contoso.com svc-other$").And.NotContain("-D HTTP/casebook.contoso.com WEB01$");
+        State("unknown").Should().Be("unknown");
+        Fix("unknown").Should().Contain("setspn -Q HTTP/casebook.contoso.com");
+
+        File.ReadAllText(Path.Combine(DeployDir, "Upgrade-CaseBook.ps1")).Should()
+            .Contain(@"lib\CaseBookKerberos.ps1").And.Contain("Test-CaseBookKerberosSpns -SiteName $SiteName");
+        File.ReadAllText(Path.Combine(DeployDir, "Verify-Install.ps1")).Should()
+            .Contain(@"lib\CaseBookKerberos.ps1").And.Contain("Test-CaseBookKerberosSpns -SiteName $kerberosSite");
+    }
+
+    [Fact]
     public void The_upgrade_exits_0_when_it_succeeds_not_with_robocopys_last_code()
     {
         // robocopy's 3 ("files copied") stayed in $LASTEXITCODE and became the process's exit code, so a scheduled task or

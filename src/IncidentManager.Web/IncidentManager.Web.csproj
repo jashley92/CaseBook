@@ -12,7 +12,7 @@
     <PackageReference Include="SharpZipLib" Version="1.4.2" />
     <!-- Resolve a Windows user's real display name (First Last) from AD; used only at runtime on Windows. -->
     <PackageReference Include="System.DirectoryServices.AccountManagement" Version="10.*" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.*">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
@@ -30,6 +30,20 @@
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
     </ItemGroup>
+  </Target>
+
+  <!-- The SQL Server migration ids this build carries, beside its DLLs: Upgrade-CaseBook.ps1 reads the list from the build
+       it replaces (its rollback snapshot) to decide whether that build may start on the database again, rather than
+       reading the ids out of IncidentManager.Migrations.SqlServer.dll's bytes, which it keeps only as a fallback. -->
+  <Target Name="CaseBookMigrationList" AfterTargets="Publish">
+    <ItemGroup>
+      <_CaseBookMigration Include="$(MSBuildThisFileDirectory)../IncidentManager.Migrations.SqlServer/Migrations/2*_*.cs"
+                          Exclude="$(MSBuildThisFileDirectory)../IncidentManager.Migrations.SqlServer/Migrations/*.Designer.cs" />
+    </ItemGroup>
+    <ItemGroup>
+      <_CaseBookMigrationId Include="@(_CaseBookMigration->'%(Filename)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(PublishDir)migrations-sqlserver.txt" Lines="@(_CaseBookMigrationId->DistinctWithCase())" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
 </Project>

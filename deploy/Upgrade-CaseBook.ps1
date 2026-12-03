@@ -25,15 +25,21 @@
          the release's migration manifest and STOP on a lineage mismatch (the state that makes the
          app fail on startup with "There is already an object named ..."). No blind migrate.
          It also reads the site's anonymous carve-outs and reports any to configure, and warns (never stops) when
-         the IIS WebSocket Protocol feature is missing or WebSockets are off for the site (-WhatIf stops here).
-      3. Back up -- a server-side full DB backup, a copy of appsettings.Production.json, and a
+         the IIS WebSocket Protocol feature is missing or WebSockets are off for the site, or a host name has no Kerberos
+         SPN on the account that decrypts its tickets (with the setspn command) (-WhatIf stops here).
+      3. Back up -- a server-side full DB backup, checked with RESTORE VERIFYONLY (one that reads back wrong stops the
+         upgrade; without the permission to read it back, a warning), a copy of appsettings.Production.json, and a
          snapshot of the current site binaries (the rollback point).
       4. Deploy -- configure any missing carve-out, stop the app pool, mirror the new binaries into the site (preserving
          appsettings.Production.json and logs), start the pool.
       5. Migrate + warm -- the first request applies pending EF migrations; poll until the app
-         responds. On failure, roll the binaries back automatically.
+         responds. If it doesn't, or a step of stage 4 from the copy on fails, roll the binaries back automatically,
+         and leave the pool stopped while the database records a migration the previous build doesn't know and didn't
+         run on before the upgrade (or either can't be read after the new build may have run), until the database
+         backup is restored.
 
-    Integrated auth throughout -- no secrets are read or written.
+    Integrated auth throughout -- no secrets are read or written. Windows PowerShell 5.1 only: PowerShell 7 doesn't
+    have the IIS: drive, so the script refuses to run there.
 
 .PARAMETER BundleZip
     A release bundle produced by the Release workflow (casebook-<version>.zip: contains app/,
@@ -83,6 +89,12 @@
 .PARAMETER SkipDbBackup
     Skip the automatic DB backup (only if your backup is handled externally and is current).
 
+.PARAMETER SchemaMode
+    AppMigrates (the app applies its migrations at start) or DbaApplies (a DBA applies
+    deploy\sql\casebook-schema-sqlserver.sql first; the app's account isn't db_owner). Read from the app account's
+    database role when not given. On DbaApplies the upgrade stops before changing anything if the new release's
+    migrations aren't all in the database yet, and a rollback keeps the schema the DBA applied.
+
 .PARAMETER Force
     Do not prompt for confirmation before deploying. -WhatIf runs the checks and stops before any change.
 
@@ -116,12 +128,17 @@ param(
     [switch] $SkipDbBackup,
     [int]    $WarmupTimeoutSec = 660,   # WF-73: past the app's 600 s startupTimeLimit (web.config)
     [switch] $Force,
+    [ValidateSet('AppMigrates','DbaApplies')] [string] $SchemaMode,
 
     # Set by the handover below: the script that handed over has already checked the bundle against its release.
     [Parameter(DontShow)] [switch] $ReleaseHashChecked
 )
 
 $ErrorActionPreference = 'Stop'
+# Before anything is read or downloaded: the upgrade works through the IIS: drive, which PowerShell 7 doesn't have, and
+# there it would stop part way with the site down.
+. (Join-Path $PSScriptRoot 'lib\CaseBookIis.ps1')
+Assert-CaseBookWindowsPowerShell 'Upgrade-CaseBook.ps1'
 # BUG-366: -WhatIf stops at the confirmation, before anything changes. Until then the run stages the build in TEMP and
 # runs the preflight for real (an Expand-Archive or New-Item skipped by -WhatIf would only break it); the flag is
 # still passed on by the handover to the bundle's script below.
@@ -154,6 +171,8 @@ $stamp     = Get-CaseBookStamp   # local time, invariant culture: backup folders
 Write-Step "Resolving the '$SiteName' deployment"
 Import-Module WebAdministration -ErrorAction Stop
 . (Join-Path $deployDir 'lib\CaseBookIis.ps1')   # REV-72: Stop-CaseBookAppPool
+. (Join-Path $deployDir 'lib\CaseBookUpgrade.ps1')   # the rollback decision, the backup read-back, the activity warning
+. (Join-Path $deployDir 'lib\CaseBookBackup.ps1')    # Read-CaseBookSite, Get-CaseBookPath: settings as the app reads them
 $site = Get-Website -Name $SiteName -ErrorAction SilentlyContinue
 if (-not $site) { throw "IIS site '$SiteName' not found. Pass -SiteName, or use Install-CaseBook.ps1 for a first install." }
 
@@ -561,6 +580,21 @@ if (Get-CaseBookRuntimeWarning) { Write-Warn2 (Get-CaseBookRuntimeWarning) }
 try { [void](Invoke-SqlScalar 'SELECT 1') } catch { throw "Cannot reach the database $DbName on $SqlInstance ($($_.Exception.Message))." }
 Write-Info "Database reachable."
 
+# 3c'. SCHEMA MODE -- who applies the schema: the app (AppMigrates, its account is db_owner) or a DBA (DbaApplies).
+$owner = $null
+$appLogin = $null
+try {
+    $cfgNow = Get-Content $prodSettings -Raw | ConvertFrom-Json
+    $poolPath = "IIS:\AppPools\$AppPoolName"
+    $appLogin = Get-CaseBookAppLogin -ConnectionString $cfgNow.ConnectionStrings.Default `
+        -IdentityType (ConvertFrom-CaseBookIisValue (Get-ItemProperty $poolPath -Name processModel.identityType)) `
+        -UserName (ConvertFrom-CaseBookIisValue (Get-ItemProperty $poolPath -Name processModel.userName)) -PoolName $AppPoolName
+    if (-not $SchemaMode -and $appLogin) { $owner = Invoke-SqlScalar (Get-CaseBookAppOwnerQuery $appLogin) }
+} catch { $owner = $null }
+$schema = Get-CaseBookSchemaMode -Given $SchemaMode -Owner $owner -Login $appLogin
+$dbaApplies = $schema.Mode -eq 'DbaApplies'
+if ($schema.Detected -or $SchemaMode) { Write-Info $schema.Note } else { Write-Warn2 $schema.Note }
+
 # 3d. MIGRATION-COMPATIBILITY -- the check that prevents the "object already exists" startup crash.
 # Compare the applied migrations recorded in __EFMigrationsHistory against the release's manifest.
 if ($manifest -and (Test-Path $manifest)) {
@@ -590,6 +624,8 @@ if ($manifest -and (Test-Path $manifest)) {
                "history, but application tables exist -- the migration lineage diverged between the deployed " +
                "version and this build. Deploying would crash on startup. See docs/UPGRADE.md.")
     }
+    $dbaRefusal = Get-CaseBookDbaSchemaRefusal -Mode $schema.Mode -Pending $pending
+    if ($dbaRefusal) { throw $dbaRefusal }
     if ($pending.Count -eq 0) { Write-Info "Migrations: database already at this release's schema (no pending migrations)." }
     else { Write-Info ("Migrations: {0} pending will apply on first request -- {1}" -f $pending.Count, [string]::Join(', ', $pending)) }
 } else {
@@ -795,6 +831,18 @@ try {
     Write-Warn2 "WebSockets: couldn't check ($($_.Exception.Message)). If browsers use long polling: $(Get-CaseBookWebSocketFix)"
 }
 
+# 3i. KERBEROS, a warning only: without an HTTP/<host> SPN on the account that decrypts the tickets, sign-in falls back
+# to NTLM, or fails where the SPN is on another account. A domain admin sets it, so this says how and carries on.
+try {
+    . (Join-Path $deployDir 'lib\CaseBookKerberos.ps1')
+    foreach ($k in @(Test-CaseBookKerberosSpns -SiteName $SiteName -AppPoolName $AppPoolName)) {
+        if ($k.State -eq 'ok') { Write-Info "Kerberos: $($k.Message)" }
+        else { Write-Warn2 "Kerberos: $($k.Message) $($k.Fix)" }
+    }
+} catch {
+    Write-Warn2 "Kerberos: couldn't check the SPN ($($_.Exception.Message)). Check it with setspn -Q HTTP/<host name>."
+}
+
 # BUG-314: the warm-up decides whether the new build started, by asking the site at $ProbeUrl. Asked now, before anything
 # is stopped: any HTTP answer (even an error page) shows this host can reach it. No answer at all would make the warm-up
 # roll back a build that started, after its migrations, leaving the pool stopped until the database is restored.
@@ -850,6 +898,14 @@ Write-Host "    Target version  : $(if ($targetVersion) { $targetVersion } else 
 Write-Host "    Site path       : $SitePath"
 Write-Host "    Database        : $DbName on $SqlInstance"
 Write-Host ""
+# What stopping the site would end, from the activity.json the app writes into ReportOutput:RootPath (resolved as the app
+# and the backup resolve it).
+$activity = $null
+try {
+    $activityRoot = Get-CaseBookPath (Read-CaseBookSite $SitePath) 'ReportOutput:RootPath' 'App_Data/report-output'
+    $activity = Get-CaseBookActivityWarning -File (Join-Path $activityRoot 'activity.json') -NowUtc ([datetime]::UtcNow)
+} catch { }
+if ($activity) { Write-Warn2 "$activity The upgrade stops the site for a few minutes; consider a quieter time." }
 # BUG-366: at ConfirmImpact Medium ShouldProcess says yes without asking, so it can't stand in for the prompt; under
 # -WhatIf it said no, which ran the prompt and then the real backup. It now answers -Confirm only.
 if ($dryRun) {
@@ -858,7 +914,7 @@ if ($dryRun) {
 }
 if (-not $PSCmdlet.ShouldProcess($SiteName, "Upgrade CaseBook")) { Write-Warn2 "Aborted by user."; return }
 if (-not $Force -and -not $PSBoundParameters.ContainsKey('Confirm')) {
-    $ans = Read-Host "Proceed with backup + deploy? (y/N)"
+    $ans = Read-Host $(if ($activity) { "People are using CaseBook. Proceed with backup + deploy anyway? (y/N)" } else { "Proceed with backup + deploy? (y/N)" })
     if ($ans -notmatch '^(y|yes)$') { Write-Warn2 "Aborted by user."; return }
 }
 
@@ -872,16 +928,32 @@ if (-not $SkipDbBackup) {
     # BUG-135: COPY_ONLY, so this extra full backup doesn't become the base of the scheduled differentials (they'd
     # need this file to restore, wherever it ends up).
     try {
-        Invoke-SqlNonQuery "BACKUP DATABASE [$DbName] TO DISK = N'$bakName' WITH COPY_ONLY, INIT, COMPRESSION, NAME = N'CaseBook pre-upgrade $stamp';" 600
-        $bakDir = [string](Invoke-SqlScalar "SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000))")
-        Write-Info "DB backup: $(if ($bakDir) { Join-Path $bakDir $bakName } else { $bakName })"
+        Invoke-SqlNonQuery "BACKUP DATABASE [$DbName] TO DISK = N'$bakName' WITH COPY_ONLY, INIT, COMPRESSION, CHECKSUM, NAME = N'CaseBook pre-upgrade $stamp';" 600
     } catch {
         # COMPRESSION isn't supported on every edition -- retry without it before giving up.
         try {
-            Invoke-SqlNonQuery "BACKUP DATABASE [$DbName] TO DISK = N'$bakName' WITH COPY_ONLY, INIT, NAME = N'CaseBook pre-upgrade $stamp';" 600
-            Write-Info "DB backup written (uncompressed): $bakName"
+            Invoke-SqlNonQuery "BACKUP DATABASE [$DbName] TO DISK = N'$bakName' WITH COPY_ONLY, INIT, CHECKSUM, NAME = N'CaseBook pre-upgrade $stamp';" 600
+            Write-Info "DB backup written (uncompressed)."
         } catch { throw "Database backup failed ($($_.Exception.Message)). Fix it, or re-run with -SkipDbBackup if your backup is handled externally." }
     }
+    # The folder is on the SQL Server, so it's joined as text: Join-Path fails when its drive doesn't exist here.
+    $bakDir = [string](Invoke-SqlScalar "SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000))")
+    $bakShown = if ($bakDir) { $bakDir.TrimEnd('\') + '\' + $bakName } else { $bakName }
+    # Read back, as the restore drill checks its sets: a failed upgrade that migrated is restored from this backup, which
+    # is no time to find it unreadable. Reading it back needs CREATE DATABASE (dbcreator), which an account that may only
+    # back up lacks: that's a warning, as before this check, not a reason to stop. A backup that reads back wrong stops.
+    $verified = $false
+    try { Invoke-SqlNonQuery "RESTORE VERIFYONLY FROM DISK = N'$bakName' WITH CHECKSUM;" 0; $verified = $true }
+    catch {
+        if ((Get-CaseBookVerifyFailureKind $_.Exception) -ne 'permission') {
+            throw ("The database backup $bakShown was written but didn't verify ($($_.Exception.Message)). Nothing has been " +
+                   "deployed. Check the backup folder's disk and SQL Server's error log, then run the upgrade again, or run " +
+                   "it with -SkipDbBackup if your backup product's is current.")
+        }
+        Write-Warn2 ("The database backup was written WITH CHECKSUM but couldn't be read back to check it: RESTORE VERIFYONLY " +
+                     "needs CREATE DATABASE permission (dbcreator), which you don't have ($($_.Exception.Message)). Carrying on.")
+    }
+    Write-Info "DB backup: $bakShown (on the SQL Server$(if ($verified) { ', verified' }))"
 } else { Write-Warn2 "Skipping DB backup (-SkipDbBackup)." }
 
 Write-Step "Backing up config + current binaries (rollback point)"
@@ -891,6 +963,15 @@ $rollbackDir = Join-Path $BackupRoot 'site-rollback'
 & robocopy $SitePath $rollbackDir /E /XD logs /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Failed to snapshot the current site for rollback (robocopy exit $LASTEXITCODE)." }
 Write-Info "Rollback snapshot: $rollbackDir"
+# The migrations the build being replaced knows, from its snapshot: a rollback starts it again only on a database that
+# records none it doesn't know (lib\CaseBookUpgrade.ps1, Get-CaseBookRollbackDecision).
+$rollbackKnows = @(); $rollbackKnowsError = $null
+try { $rollbackKnows = @(Get-CaseBookBuildMigrations $rollbackDir) }
+catch {
+    $rollbackKnowsError = $_.Exception.Message
+    Write-Warn2 ("Couldn't list the migrations the current build knows ($rollbackKnowsError). The upgrade carries on, but " +
+                 "if it has to roll back it leaves the app pool stopped, since it can't tell whether that build fits the database.")
+}
 
 # --- 5b. Add any missing data-folder settings (the config is backed up above) ---------
 if ($missingData.Count -gt 0 -or $keyMoves.Count -gt 0) {
@@ -966,14 +1047,25 @@ if ($carveOutsToSet.Count -gt 0) {
 
 # --- 6. Deploy ---------------------------------------------------------------
 Write-Step "Stopping app pool '$AppPoolName'"
+# Whether the previous build was running when this run began: a pool already stopped may be an earlier failed upgrade's,
+# left stopped because it had migrated (Get-CaseBookRollbackDecision -PoolWasRunning).
+$poolWasRunning = $false
+try { $poolWasRunning = (Get-WebAppPoolState -Name $AppPoolName).Value -eq 'Started' } catch { }
 # REV-72: until the worker has exited and let go of the DLLs, not a fixed few seconds: a busy server's worker can take
 # far longer (open circuits, background jobs), and the copy then failed part way and went into rollback.
 Stop-CaseBookAppPool -Name $AppPoolName
 
-# BUG-183: what the database has applied before the new build runs, so a rollback can tell whether it migrated.
-$appliedBeforeDeploy = @()
-try { $appliedBeforeDeploy = @(Invoke-SqlColumn "IF OBJECT_ID('dbo.__EFMigrationsHistory') IS NOT NULL SELECT MigrationId FROM dbo.__EFMigrationsHistory") }
-catch { Write-Warn2 "Couldn't read the migration history before deploying: $($_.Exception.Message)" }
+# BUG-183: what the database has applied before the new build runs, so a rollback can tell whether an earlier, failed
+# upgrade applied what the previous build doesn't know (this run's backup then has it too).
+function Get-AppliedMigrations {
+    @(Invoke-SqlColumn "IF OBJECT_ID('dbo.__EFMigrationsHistory') IS NOT NULL SELECT MigrationId FROM dbo.__EFMigrationsHistory")
+}
+$appliedBeforeDeploy = @(); $appliedBeforeError = $null
+try { $appliedBeforeDeploy = @(Get-AppliedMigrations) }
+catch {
+    $appliedBeforeError = $_.Exception.Message
+    Write-Warn2 "Couldn't read the migration history before deploying: $appliedBeforeError"
+}
 
 # BUG-250: a rollback copy that fails (often the same locked DLL that failed the deploy) leaves a mix of old and new
 # files. Say so and leave the pool stopped, rather than start it and report the previous build restored.
@@ -989,25 +1081,56 @@ function Restore-PreviousBuild([string] $why) {
     }
 }
 
-Write-Step "Deploying new binaries (preserving appsettings.Production.json + logs)"
-# /MIR removes stale files from the prior version; /XF + /XD keep the production config, the version record and logs.
-& robocopy $appSrc $SitePath /MIR /XF appsettings.Production.json VERSION.txt /XD logs /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
-$rc = $LASTEXITCODE
-if ($rc -ge 8) {
-    Write-Warn2 "Deploy copy failed (robocopy exit $rc) -- rolling back binaries."
-    Restore-PreviousBuild "the deploy copy failed (robocopy exit $rc)"
+# With the previous build's files back: starts it only when the database records no migration it doesn't know, else
+# leaves the pool stopped and says what to restore. Throws either way, as the upgrade failed. $why is what failed;
+# $after ends the message. -NewBuildRan:$false when it failed before the pool was started, so the database is as it was.
+# BUG-183: the previous build on a schema it doesn't know would raise false tamper alarms (row hashes and seals in
+# formats it reads as tampered), so "doesn't know" keeps the pool stopped until the backup is restored.
+function Complete-Rollback([string] $why, [string] $after, [bool] $NewBuildRan = $true) {
+    $now = @(); $historyError = $null
+    try { $now = @(Get-AppliedMigrations) } catch { $historyError = $_.Exception.Message }
+    $decision = Get-CaseBookRollbackDecision -Applied $now -Known $rollbackKnows -AppliedBefore $appliedBeforeDeploy `
+        -HistoryError $historyError -KnownError $rollbackKnowsError -BeforeError $appliedBeforeError `
+        -DbaApplies $dbaApplies -NewBuildRan $NewBuildRan -PoolWasRunning $poolWasRunning
+    if (-not $decision.Safe) { throw "Upgrade failed ($why). $($decision.Message) $after" }
+    if ($decision.Note) { Write-Warn2 $decision.Note }
     Start-WebAppPool -Name $AppPoolName -ErrorAction SilentlyContinue
-    throw "Upgrade aborted during file copy; the previous build was restored."
+    # BUG-381: say whether the pool came back, rather than assume it.
+    $poolState = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction SilentlyContinue).Value
+    $poolNote = if ($poolState -eq 'Started') { "the app pool restarted" } else { "the app pool did NOT start (start '$AppPoolName' in IIS Manager)" }
+    throw "Upgrade failed ($why): the previous build has been restored and $poolNote. The database is unchanged by the new build. $after"
 }
 
-# BUG-95/137: as the installer now sets them, for pools installed before it did: no scheduled recycle, no overlap, and
-# one worker process.
-Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.time -Value '00:00:00'
-Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.disallowOverlappingRotation -Value $true
-Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.maxProcesses -Value 1
+# From the copy until the pool starts the site is down and its files may be part new, so whatever fails here goes back
+# to the previous build (Restore-PreviousBuild, then Complete-Rollback) rather than leave the site down and half
+# deployed: an IIS setting that won't take, a pool that won't start.
+$deployStep = 'the copy'
+try {
+    Write-Step "Deploying new binaries (preserving appsettings.Production.json + logs)"
+    # /MIR removes stale files from the prior version; /XF + /XD keep the production config, the version record and logs.
+    & robocopy $appSrc $SitePath /MIR /XF appsettings.Production.json VERSION.txt /XD logs /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+    $rc = $LASTEXITCODE
+    if ($rc -ge 8) { throw "robocopy exit $rc" }
 
-Write-Step "Starting app pool"
-Start-WebAppPool -Name $AppPoolName
+    # BUG-95/137: as the installer now sets them, for pools installed before it did: no scheduled recycle, no overlap,
+    # and one worker process. The pool is stopped, so a change here doesn't recycle anything.
+    $deployStep = "setting the app pool's recycling and worker processes"
+    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.time -Value '00:00:00'
+    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.disallowOverlappingRotation -Value $true
+    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.maxProcesses -Value 1
+
+    $deployStep = 'starting the app pool'
+    Write-Step "Starting app pool"
+    Start-WebAppPool -Name $AppPoolName
+} catch {
+    $failure = "$deployStep failed: $($_.Exception.Message)"
+    Write-Warn2 "Deploying stopped ($failure): rolling the binaries back."
+    try { Stop-CaseBookAppPool -Name $AppPoolName }   # REV-72
+    catch { Write-Warn2 $_.Exception.Message }
+    Restore-PreviousBuild $failure
+    # Until Start-WebAppPool was asked, the new build can't have run, so it can't have migrated.
+    Complete-Rollback $failure "Fix the cause, then run the upgrade again (docs/UPGRADE.md)." -NewBuildRan ($deployStep -eq 'starting the app pool')
+}
 
 # --- 7. Warm up (applies pending migrations) + verify ------------------------
 Write-Step "Warming up (the first request applies pending migrations)"
@@ -1065,28 +1188,10 @@ if (-not $started -or ($lastStatus -ge 500)) {
     try { Stop-CaseBookAppPool -Name $AppPoolName }   # REV-72
     catch { Write-Warn2 $_.Exception.Message }
     Restore-PreviousBuild "the new build didn't start"
-    # BUG-183: if the new build recorded migrations, the previous build would run against a schema (and records) it
-    # doesn't know: from v1.5.2 on, row hashes and seals are in formats older builds read as tampered. Leave the pool
-    # stopped until the database backup is restored.
-    $migrated = @()
-    try {
-        $now = @(Invoke-SqlColumn "IF OBJECT_ID('dbo.__EFMigrationsHistory') IS NOT NULL SELECT MigrationId FROM dbo.__EFMigrationsHistory")
-        $migrated = @($now | Where-Object { $appliedBeforeDeploy -notcontains $_ })
-    } catch { Write-Warn2 "Couldn't read the migration history to check what the new build applied: $($_.Exception.Message)" }
-    if ($migrated.Count -gt 0) {
-        throw ("Upgrade failed -- the previous build's files are back, but the new build had already applied " +
-               "$($migrated.Count) migration(s) ($([string]::Join(', ', ($migrated | Select-Object -First 3)))), so the app pool " +
-               "is left STOPPED. Restore the pre-upgrade DB backup (in the SQL default backup directory), then start the " +
-               "app pool. Running the previous build on the upgraded database would raise false tamper alarms. " +
-               "Review the event-log error above and docs/UPGRADE.md.")
-    }
-    Start-WebAppPool -Name $AppPoolName -ErrorAction SilentlyContinue
-    # BUG-381: say whether the pool came back, rather than assume it.
-    $poolState = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction SilentlyContinue).Value
-    $poolNote = if ($poolState -eq 'Started') { "the app pool restarted" } else { "the app pool did NOT start (start '$AppPoolName' in IIS Manager)" }
-    throw ("Upgrade failed -- the previous build has been restored and $poolNote. " +
-           "If the new build had begun applying migrations, restore the DB backup in the SQL default backup " +
-           "directory before retrying. Review the event-log error above and docs/UPGRADE.md.")
+    # BUG-183: if the database records migrations the previous build doesn't know (the new build's, or an earlier failed
+    # upgrade's), it would run against a schema (and records) it doesn't know: from v1.5.2 on, row hashes and seals are
+    # in formats older builds read as tampered. The pool stays stopped until the backup is restored.
+    Complete-Rollback "the new build didn't start" "Review the event-log error above and docs/UPGRADE.md."
 }
 
 # Record the deployed version so the next upgrade can show current -> target, and (PROD-50) what it was upgraded from,
