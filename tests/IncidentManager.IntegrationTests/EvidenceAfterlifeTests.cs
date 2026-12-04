@@ -253,6 +253,22 @@ public sealed class EvidenceAfterlifeTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task Previewing_a_purged_file_records_no_viewed_custody_event(string provider)
+    {
+        // Its bytes are gone, so nothing was shown: a "Viewed" after "Purged" would be a false custody entry.
+        using var db = Open(provider);
+        var caseId = await OpenCaseAsync(db, "Purged view");
+        var ev = await UploadAsync(db, caseId, "shot.txt", "bytes");
+        await Cases(db).WithdrawEvidenceAsync(caseId, ev, "Wrong case");
+        _clock.UtcNow = Start.AddDays(31);
+        await Cases(db).PurgeEvidenceAsync(caseId, ev, "Personal data");
+
+        (await Evidence(db).RecordViewedAsync(ev)).Should().BeFalse();
+        (await RowAsync(db, ev)).CustodyEvents.Select(c => c.Action).Should().NotContain("Viewed");
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task Nothing_is_purged_from_a_case_under_a_legal_hold(string provider)
     {
         using var db = Open(provider);

@@ -553,6 +553,8 @@ public sealed class EvidenceService
     {
         using var db = _factory.CreateDbContext();
         var evidence = await LoadScopedAsync(db, evidenceId, ct);
+        // A purged file's bytes can't be shown, so a "Viewed" here would be a false custody entry after its "Purged".
+        if (evidence.IsPurged) return false;
 
         var since = _clock.UtcNow - ViewDedupWindow;
         var recent = await db.CustodyEvents.AsNoTracking()
