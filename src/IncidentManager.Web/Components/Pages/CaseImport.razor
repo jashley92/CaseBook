@@ -995,7 +995,13 @@ else if (_pending.Count > 0)
 
     private async Task PreviewFromBox()
     {
-        if (_readingBox) return;
+        if (await ReadBox() is { } text) await PreviewText(text);
+    }
+
+    // The box's text, or null when it couldn't be read (the page says why) or a later read superseded this one.
+    private async Task<string?> ReadBox()
+    {
+        if (_readingBox) return null;
         _readingBox = true;
         var r = _reads.Begin();   // BUG-601: as OnFileSelected
         string text;
@@ -1012,26 +1018,30 @@ else if (_pending.Count > 0)
         catch (ArgumentOutOfRangeException ex)   // BUG-613: what the stream refuses past MaxDocumentBytes, before reading any
         {
             Logger.LogInformation(ex, "Case-import paste over the size limit");
-            if (!_reads.IsCurrent(r)) return;
+            if (!_reads.IsCurrent(r)) return null;
             (_preview, _shown) = (null, null);
             _parseError = "That's more than 4 MB of text. Upload it as a file instead, or split it.";
-            return;
+            return null;
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or JSException)
         {
             // BUG-613: a read that broke off (a stale script, a dropped transfer) isn't the text's size.
             Logger.LogWarning(ex, "Case-import paste read failed");
-            if (!_reads.IsCurrent(r)) return;
+            if (!_reads.IsCurrent(r)) return null;
             (_preview, _shown) = (null, null);
             _parseError = "Couldn't read the text in the box. Try again, or upload it as a file.";
-            return;
+            return null;
         }
         catch (Exception ex) when (ex is TaskCanceledException or JSDisconnectedException)
         {
-            return;   // BUG-613: the page is going (or the connection went); nothing to say
+            return null;   // BUG-613: the page is going (or the connection went); nothing to say
         }
         finally { _readingBox = false; }
-        if (!_reads.IsCurrent(r)) return;
+        return _reads.IsCurrent(r) ? text : null;
+    }
+
+    private async Task PreviewText(string text)
+    {
         // BUG-655: the upload's name (a CSV's provenance) is kept only while the box still holds that file's text.
         if (!string.Equals(text, _text, StringComparison.Ordinal)) _fileName = null;
         _text = text;
@@ -1046,7 +1056,15 @@ else if (_pending.Count > 0)
     internal async Task FixPasted(PastedJsonRepair repair)
     {
         if (_readingBox || _reviewingPendingId is not null) return;
-        _reads.Begin();   // BUG-601: a file or paste still being read is superseded by this text
+        // The repair is of the text read at the last Preview, and the box isn't bound: if it has been edited since, putting
+        // the repair in would lose the edits, so what it holds now is read instead (with a fix of its own if it needs one).
+        // Reading it also supersedes a file or paste still being read (BUG-601). A box shows CRLF line ends as LF.
+        if (await ReadBox() is not { } inBox) return;
+        if (_text is null || inBox.ReplaceLineEndings("\n") != _text.ReplaceLineEndings("\n"))
+        {
+            await PreviewText(inBox);
+            return;
+        }
         _text = repair.Text;
         await ShowInBox(_text);
         _zoneNote = null;
