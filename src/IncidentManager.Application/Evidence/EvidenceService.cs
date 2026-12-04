@@ -116,42 +116,55 @@ public sealed class EvidenceService
         // PROD-59: the same file again in this case isn't stored twice: the first copy holds its chain of custody. The
         // case was checked by the caller (CheckCanUploadAsync), so this reads only its own evidence. CAP-21: a withdrawn copy
         // doesn't count, so a file withdrawn by mistake can be uploaded again (withdrawing is final).
-        var already = await db.Evidence.AsNoTracking().Where(e => e.CaseId == caseId && e.Sha256 == stored.Sha256 && e.WithdrawnAtUtc == null)
-            .OrderBy(e => e.CreatedAtUtc).Select(e => new { e.OriginalFileName, e.CreatedAtUtc }).FirstOrDefaultAsync(ct);
-        if (already is not null)
+        // Two uploads of the same file at once each passed the check before either saved, and both were recorded: the case
+        // is now read tracked first, so the save takes part in its edit version (BUG-113). One that lost the race checks again
+        // on a fresh read and is refused as a second copy; a save beaten by some other change to the case is simply retried.
+        for (var attempt = 0; ; attempt++)
         {
-            await _store.DiscardUnrecordedAsync(stored.StoragePath);
-            throw new ArgumentException(AlreadyEvidence(already.OriginalFileName, already.CreatedAtUtc) +
-                " It wasn't stored again; that copy's chain of custody stands.");
-        }
-        var evidence = new Domain.Entities.Evidence
-        {
-            CaseId = caseId,
-            OriginalFileName = fileName,
-            ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
-            SizeBytes = stored.SizeBytes,
-            Sha256 = stored.Sha256,
-            StoragePath = stored.StoragePath,
-            StoredEncrypted = stored.Encrypted,   // BUG-712
-            Description = description,
-            CollectedAtUtc = collected.AtUtc, CollectedFrom = collected.From, CollectedBy = collected.By,   // CAP-08
-            CreatedBy = _user.UserId,
-            CreatedAtUtc = _clock.UtcNow
-        };
-        evidence.CustodyEvents.Add(new ChainOfCustodyEvent
-        {
-            EvidenceId = evidence.Id, AtUtc = _clock.UtcNow, Actor = _user.UserId,
-            Action = "Uploaded", Details = $"{stored.SizeBytes} bytes; sha256={stored.Sha256}"
-        });
+            using var fresh = attempt == 0 ? null : _factory.CreateDbContext();
+            var ctx = fresh ?? db;
+            _ = await ctx.Cases.FirstOrDefaultAsync(c => c.Id == caseId, ct);
+            var already = await ctx.Evidence.AsNoTracking().Where(e => e.CaseId == caseId && e.Sha256 == stored.Sha256 && e.WithdrawnAtUtc == null)
+                .OrderBy(e => e.CreatedAtUtc).Select(e => new { e.OriginalFileName, e.CreatedAtUtc }).FirstOrDefaultAsync(ct);
+            if (already is not null)
+            {
+                await _store.DiscardUnrecordedAsync(stored.StoragePath);
+                throw new ArgumentException(AlreadyEvidence(already.OriginalFileName, already.CreatedAtUtc) +
+                    " It wasn't stored again; that copy's chain of custody stands.");
+            }
+            var evidence = new Domain.Entities.Evidence
+            {
+                CaseId = caseId,
+                OriginalFileName = fileName,
+                ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
+                SizeBytes = stored.SizeBytes,
+                Sha256 = stored.Sha256,
+                StoragePath = stored.StoragePath,
+                StoredEncrypted = stored.Encrypted,   // BUG-712
+                Description = description,
+                CollectedAtUtc = collected.AtUtc, CollectedFrom = collected.From, CollectedBy = collected.By,   // CAP-08
+                CreatedBy = _user.UserId,
+                CreatedAtUtc = _clock.UtcNow
+            };
+            evidence.CustodyEvents.Add(new ChainOfCustodyEvent
+            {
+                EvidenceId = evidence.Id, AtUtc = _clock.UtcNow, Actor = _user.UserId,
+                Action = "Uploaded", Details = $"{stored.SizeBytes} bytes; sha256={stored.Sha256}"
+            });
 
-        db.Evidence.Add(evidence);
-        try { await db.SaveChangesAsync(ct); }
-        catch
-        {
-            await _store.DiscardUnrecordedAsync(stored.StoragePath);   // BUG-206: no bytes without a record
-            throw;
+            ctx.Evidence.Add(evidence);
+            try
+            {
+                await ctx.SaveChangesAsync(ct);
+                return evidence;
+            }
+            catch (ConcurrentEditException) when (attempt < 2) { /* the case moved on: read it again */ }
+            catch
+            {
+                await _store.DiscardUnrecordedAsync(stored.StoragePath);   // BUG-206: no bytes without a record
+                throw;
+            }
         }
-        return evidence;
     }
 
     /// <summary>
