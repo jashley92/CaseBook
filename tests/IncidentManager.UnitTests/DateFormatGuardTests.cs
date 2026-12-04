@@ -55,6 +55,17 @@ public sealed partial class DateFormatGuardTests
         agenda.Should().NotContain("TimeDisp.Short(d)");
     }
 
+    // The access log labelled its First/Last seen columns with today's offset (TimeDisp.Label) but printed each row at
+    // that row's own offset (TimeDisp.Stamp), so in Local mode a row from the other side of a DST change read an hour
+    // off. It is an audit page, filtered by UTC days: it shows UTC, like the case audit tab.
+    [Fact]
+    public void Access_log_shows_its_times_in_UTC()
+    {
+        var page = File.ReadAllText(Path.Combine(WebRoot(), "Components", "Pages", "AccessLogPage.razor"));
+        page.Should().NotContain("TimeDisp.Label").And.NotContain("TimeDisp.Stamp");
+        page.Should().Contain("First seen (UTC)").And.Contain("TimeDisplay.Utc(r.FirstSeenUtc)").And.Contain("TimeDisplay.Utc(r.LastSeenUtc)");
+    }
+
     // ToString("u"), and a date written with a time ("yyyy-MM-dd HH:mm", "yyyy-MM-dd h:mm tt").
     [GeneratedRegex("""ToString\("u"\)|yyyy-MM-dd[ ,]+h""", RegexOptions.IgnoreCase)]
     private static partial Regex RawStamp();

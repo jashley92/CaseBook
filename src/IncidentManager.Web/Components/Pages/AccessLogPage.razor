@@ -7,7 +7,6 @@
 @using IncidentManager.Domain.Common
 @inject IAccessLogService AccessLog
 @inject IncidentManager.Application.Abstractions.IUserDirectory Users
-@inject TimeDisplay TimeDisp
 @inject NavigationManager Nav
 
 <PageTitle>Access log</PageTitle>
@@ -85,9 +84,11 @@ else if (_rows.Count == 0)
 }
 else
 {
+    @* An audit page filtered by UTC days, so its times are UTC: a header naming today's local offset over rows
+       stamped at their own (DST) offset read an hour off for rows across a DST change. *@
     @* UX-61: fifty sessions a page under the shared table's sticky header (all 500 on one page were 6,900px). *@
     <DataTable TItem="IncidentManager.Domain.Entities.CaseAccessEvent" Items="_rows" PageSize="50" Label="Sessions" PageKey="page">
-        <Header><th>Actor</th><th>Type</th><th>Case</th><th>Target</th><th class="text-end">Count</th><th>First seen (@TimeDisp.Label)</th><th>Last seen (@TimeDisp.Label)</th></Header>
+        <Header><th>Actor</th><th>Type</th><th>Case</th><th>Target</th><th class="text-end">Count</th><th>First seen (UTC)</th><th>Last seen (UTC)</th></Header>
         <Row Context="r">
                     <td>@Users.DisplayFor(r.ActorUserId)</td>
                     <td class="text-nowrap"><span class="bi @Ui.AccessTypeGlyph(r.AccessType) me-1" aria-hidden="true"></span>@Ui.AccessTypeLabel(r.AccessType)</td>
@@ -98,8 +99,8 @@ else
                     </td>
                     <td class="small">@(string.IsNullOrWhiteSpace(r.TargetLabel) ? "" : r.TargetLabel)</td>
                     <td class="text-end">@r.Count</td>
-                    <td class="small im-time">@TimeDisp.Stamp(r.FirstSeenUtc)</td>
-                    <td class="small im-time">@TimeDisp.Stamp(r.LastSeenUtc)</td>
+                    <td class="small im-time">@TimeDisplay.Utc(r.FirstSeenUtc)</td>
+                    <td class="small im-time">@TimeDisplay.Utc(r.LastSeenUtc)</td>
         </Row>
     </DataTable>
 }
