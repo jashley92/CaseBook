@@ -217,6 +217,19 @@ public class IocImportConverterTests
     }
 
     [Fact]
+    public void A_csv_row_starting_with_a_brace_is_a_row_not_a_json_object()
+    {
+        // A registry key or mutex GUID in the first column starts its line with '{'; it was read as a pasted JSON object
+        // and refused as broken JSON.
+        var r = IocImportConverter.Convert("value,type\nevil.example,domain\n{4D36E96E-E325-11CE-BFC1-08002BE10318},registrykey\n");
+
+        r.Format.Should().Be(ImportSourceFormat.IocCsv);
+        r.Document!.Entities!.Select(e => e.Value).Should().Equal("evil.example", "{4D36E96E-E325-11CE-BFC1-08002BE10318}");
+
+        IocImportConverter.Convert("# mutexes\n{A1B2C3D4-0000-1111-2222-333344445555}\n").Format.Should().Be(ImportSourceFormat.IocCsv);
+    }
+
+    [Fact]
     public void A_header_naming_the_indicator_column_by_its_type_is_a_header(/* BUG-351 */)
     {
         var r = IocImportConverter.Convert("ip,verdict,comment,tlp\r\n198.51.100.7,suspect,seen in wave 2,TLP:AMBER\r\n203.0.113.9,,,\r\n");
