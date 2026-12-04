@@ -68,6 +68,15 @@ public sealed record ReportActionItemRow(string Title, string? Owner, DateTimeOf
     public string StatusLine => CompletedAtUtc is { } at
         ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Status}, {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC{(string.IsNullOrWhiteSpace(CompletedBy) ? "" : " by " + CompletedBy)}")
         : Status;
+
+    /// <summary>
+    /// WF-36: the due as printed. <see cref="DueAtUtc"/> is in the organization's zone (OrgDay), so a due picked as a bare
+    /// date (23:59 there) prints as that day; "u" converted it to UTC first and printed the next day for anyone west of UTC.
+    /// A due with a time prints its UTC instant.
+    /// </summary>
+    public string Due => DueAtUtc is not { } v ? ""
+        : v.TimeOfDay == new TimeSpan(23, 59, 0) ? v.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+        : v.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
 }
 public sealed record ReportAssignmentRow(string User, string Role);
 /// <summary>
