@@ -533,7 +533,7 @@
                     </p>
                     <table class="table table-sm">
                         <tbody>
-                            @if (EvidenceIntegrity.Current is not { } ev)
+                            @if (_evidenceIntegrity is not { } ev)
                             {
                                 <tr>
                                     <td style="width:32%">Status</td>
@@ -573,7 +573,7 @@
                                         </span>
                                     </td>
                                 </tr>
-                                @foreach (var d in ev.Drifts)
+                                @foreach (var d in _evidenceDrifts?.Shown ?? [])
                                 {
                                     <tr>
                                         <td>@(d.Kind switch { IncidentManager.Application.Integrity.EvidenceDriftKind.StoreUnreachable => "Evidence store", IncidentManager.Application.Integrity.EvidenceDriftKind.KeyUnavailable => "Evidence key", _ => d.CaseNumber ?? d.CaseId.ToString() })</td>
@@ -581,6 +581,13 @@
                                             <span class="im-badge im-b-danger">@d.Kind</span>
                                             <span class="small text-muted ms-2">@d.OriginalFileName: @d.Detail</span>
                                         </td>
+                                    </tr>
+                                }
+                                @if (_evidenceDrifts is { NotClearedCount: > 0 } hidden)
+                                {
+                                    <tr>
+                                        <td>Restricted cases</td>
+                                        <td class="small text-muted">@Plural(hidden.NotClearedCount, "more finding") on restricted cases you aren't cleared for.</td>
                                     </tr>
                                 }
                             }
@@ -1673,6 +1680,9 @@
         _health = await Health.CheckAsync();
         _attention = await Health.AttentionAsync(_health);
         _backup = Backup.Read();
+        // The at-rest findings cover restricted cases too: their case numbers and file names only to those cleared for them.
+        _evidenceIntegrity = EvidenceIntegrity.Current;
+        if (_evidenceIntegrity is { IsClean: false } found) _evidenceDrifts = await EvidenceStorage.VisibleDriftsAsync(found.Drifts);
         try { _evidenceUse = await EvidenceStorage.StorageUseAsync(); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1705,6 +1715,8 @@
     // PROD-55/56: what evidence takes against its limits, read when Diagnostics opens.
     private IncidentManager.Application.Evidence.EvidenceStorageUse? _evidenceUse;
     private string? _evidenceUseError;
+    private IncidentManager.Application.Integrity.EvidenceIntegrityStatus? _evidenceIntegrity;
+    private IncidentManager.Application.Integrity.VisibleEvidenceDrifts? _evidenceDrifts;
 
     // BUG-601: a logo change's reload and a section save's can overlap; only the newest lands (an older one put back the
     // values from before the newer save). False when a newer load took over.
