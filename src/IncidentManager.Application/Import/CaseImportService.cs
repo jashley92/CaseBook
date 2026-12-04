@@ -1316,6 +1316,9 @@ public sealed class CaseImportService
 
     // ── Pure preview construction (no I/O) ───────────────────────────────────────────────────────
 
+    /// <summary>12:00 UTC on the calendar date as written (in the time's own offset), how a stated date is stored.</summary>
+    private static DateTimeOffset WrittenDate(DateTimeOffset t) => StepTiming.DateAnchor(DateOnly.FromDateTime(t.DateTime));
+
     /// <summary>
     /// Validates and normalizes a document into an editable preview, defaulting to a <b>new-case</b> target.
     /// Untrusted-input handling: strings are trimmed and clamped, unknown enum values fall back to a safe
@@ -1323,9 +1326,6 @@ public sealed class CaseImportService
     /// entities are de-duplicated, future-dated timeline entries are flagged and excluded, and empty rows are
     /// dropped. Pure — used directly by unit tests.
     /// </summary>
-    /// <summary>12:00 UTC on the calendar date as written (in the time's own offset), how a stated date is stored.</summary>
-    private static DateTimeOffset WrittenDate(DateTimeOffset t) => StepTiming.DateAnchor(DateOnly.FromDateTime(t.DateTime));
-
     public static CaseImportPreview BuildPreviewCore(CaseImportDocument doc, DateTimeOffset nowUtc)
     {
         var p = new CaseImportPreview { TargetKind = CaseImportTargetKind.NewCase };

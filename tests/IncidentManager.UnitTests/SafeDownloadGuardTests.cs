@@ -43,6 +43,6 @@ public class SafeDownloadGuardTests
         var panel = Sources().Single(s => s.File == "Pages/CaseTabs/EvidencePanel.razor").Raw;
         panel.Should().Contain("Evidence.Limits.SafeDownloadMode", "the administrator's policy applies in the panel too");
         panel.Should().Contain("href=\"evidence/@ev.Id/safe\"", "the zip with the password \"infected\" is offered");
-        panel.Should().Contain("EvidenceRisk.Sentence(", "the plain file's confirmation says why it's risky");
+        panel.Should().Contain("EvidenceRisk.PlainFileWarning(", "the plain file's confirmation says why it's risky");
     }
 }

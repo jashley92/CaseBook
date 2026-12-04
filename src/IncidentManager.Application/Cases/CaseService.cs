@@ -1275,7 +1275,7 @@ public sealed class CaseService
         // case as it is now: its "raise to Incident" becomes a silent lowering from Breach, with no gate. Refuse it.
         if (expectedFrom is { } seen && seen.Value != from)
             throw new StaleEditException(ClassificationStamp(from),
-                $"Someone else changed this case's classification to {from switch { null => "Complex Event", Classification.AdverseEvent => "Adverse Event", var v => v.ToString() }} while this was open.");
+                $"Someone else changed this case's classification to {Admin.TaxonomyCatalog.DefaultLabel("Classification", from?.ToString() ?? "ComplexEvent")} while this was open.");
 
         // Gate only promotions/escalations (up the ladder or off intake) — de-escalations aren't gated. BUG-60: every
         // rung climbed passes its own gate, so a jump to Breach passes the Incident gate too.
@@ -1357,7 +1357,7 @@ public sealed class CaseService
         // backwards move nobody picked, which can also take back their "containment wasn't needed" (BUG-229).
         if (expectedFromPhase is { } expectedFrom && c.Phase != expectedFrom)
             throw new StaleEditException(c.Phase.ToString(),
-                $"Someone moved this case to {(c.Phase == CasePhase.PostIncident ? "Post-Incident" : c.Phase.ToString())} while you were choosing. Check the phase, then apply again.");
+                $"Someone moved this case to {Admin.TaxonomyCatalog.DefaultLabel("CasePhase", c.Phase.ToString())} while you were choosing. Check the phase, then apply again.");
 
         string? outcomeKey = null;
         if (closingNow)
@@ -4311,11 +4311,11 @@ public sealed class CaseService
         var caseIds = all.Select(f => f.CaseId).Distinct().ToList();
         // BUG-707 rule: Administer alone doesn't clear anyone for restricted matters, so their files' names, hashes and
         // reasons are listed only through the administrator's own need-to-know; the rest are counted.
-        var cases = await db.Cases.AsNoTracking().IgnoreQueryFilters().ForUser(_user).Where(c => caseIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.CaseNumber, c.LegalHold }).ToDictionaryAsync(c => c.Id, ct);
-        var existing = await db.Cases.AsNoTracking().IgnoreQueryFilters()
-            .Where(c => caseIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct);
-        var notCleared = existing.Where(id => !cases.ContainsKey(id)).ToHashSet();
+        var cleared = db.Cases.IgnoreQueryFilters().ForUser(_user).Select(c => c.Id);
+        var found = await db.Cases.AsNoTracking().IgnoreQueryFilters().Where(c => caseIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.CaseNumber, c.LegalHold, Cleared = cleared.Contains(c.Id) }).ToListAsync(ct);
+        var cases = found.Where(c => c.Cleared).ToDictionary(c => c.Id);
+        var notCleared = found.Where(c => !c.Cleared).Select(c => c.Id).ToHashSet();
         var files = all.Where(f => !notCleared.Contains(f.CaseId)).ToList();
         var window = Evidence.EvidenceWithdrawal.WindowDays(_evidenceLimits?.CurrentValue ?? new());
         var now = _clock.UtcNow;
