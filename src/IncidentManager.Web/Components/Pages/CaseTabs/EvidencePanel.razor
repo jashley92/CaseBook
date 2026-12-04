@@ -59,12 +59,26 @@
                 </div>
             }
             <div class="d-flex flex-wrap gap-2 mt-2">
-                @if (!ev.IsPurged)
+                @* PROD-58 (bughunt): as the Evidence tab: a file that can run (every file under SafeDownload = Always) downloads
+                   first inside a zip with the password "infected", and its plain file only after a confirmation. The panel
+                   used to offer just the plain file. A purged one has nothing to download. *@
+                @if (ev.IsPurged) { }
+                else if (EvidenceRisk.ZipFirst(Evidence.Limits.SafeDownloadMode, ev.OriginalFileName, ev.ContentType))
+                {
+                    <a class="btn btn-sm btn-primary" href="evidence/@ev.Id/safe" target="_blank" rel="noopener"
+                       title="A zip with the password &quot;infected&quot;, so it can't run by accident">
+                        <span class="bi bi-file-earmark-zip" aria-hidden="true"></span> Download safely
+                    </a>
+                    <button type="button" class="btn btn-sm btn-link" @onclick="() => _plainAsk = true">Plain file</button>
+                }
+                else
                 {
                     <a class="btn btn-sm btn-outline-secondary" href="evidence/@ev.Id" target="_blank" rel="noopener"
                        title="Downloading adds a custody event in your name and an access-log entry">
                         <span class="bi bi-download" aria-hidden="true"></span> Download
                     </a>
+                    <a class="btn btn-sm btn-link" href="evidence/@ev.Id/safe" target="_blank" rel="noopener"
+                       title="In a zip with the password &quot;infected&quot;">As zip</a>
                 }
                 @if (CanEdit && ev.IsWithdrawn && ReinstatableUntil(ev) is { } canUntil && Clock.UtcNow <= canUntil)
                 {
@@ -93,6 +107,20 @@
         </div>
 
         <div class="im-entity-panel-body">
+            @if (_plainAsk && !ev.IsPurged)
+            {
+                @* PROD-58: the plain file of one that can run is a deliberate choice, asked first (in the panel, not a modal over it). *@
+                <section class="im-dossier-reason" role="alertdialog" aria-labelledby="evp-plain-title">
+                    <h3 class="im-entity-panel-h" id="evp-plain-title">Download @ev.OriginalFileName as a plain file?</h3>
+                    <p class="small mb-2">@(EvidenceRisk.Sentence(ev.OriginalFileName, ev.ContentType) ?? "It can run on your computer.")
+                        Opened on your computer it could start, and your antivirus may delete it on arrival.
+                        “Download safely” gives it inside a zip with the password “@EvidenceRisk.ZipPassword” instead.</p>
+                    <div class="d-flex gap-2 justify-content-end">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _plainAsk = false">Cancel</button>
+                        <a class="btn btn-sm btn-danger" href="evidence/@ev.Id" target="_blank" rel="noopener" @onclick="() => _plainAsk = false">Download the plain file</a>
+                    </div>
+                </section>
+            }
             @if (_reinstateOpen && ev.IsWithdrawn)
             {
                 <section class="im-dossier-reason">
@@ -379,6 +407,7 @@
         ? $"It can be put back within {WindowDays} day{(WindowDays == 1 ? "" : "s")}; after that the withdrawal is final."
         : "It can't be undone.";
 
+    private bool _plainAsk;   // PROD-58: the plain-file confirmation is open
     private bool _reinstateOpen, _reinstateBusy;
     private string? _reinstateReason, _reinstateError, _reinstateStamp;
 
@@ -534,7 +563,7 @@
         _custodyLoad.Invalidate();
         _custody = null;
         _preview = null;
-        _previewLoading = _previewMissing = _addingTask = _transferOpen = _collEditing = _withdrawOpen = _reinstateOpen = _moveIt = false;
+        _previewLoading = _previewMissing = _addingTask = _transferOpen = _collEditing = _withdrawOpen = _reinstateOpen = _moveIt = _plainAsk = false;
         _reinstateReason = _reinstateError = _moveTo = null;
         _xferTo = _xferHow = _xferWhy = _xferError = _collError = _withdrawReason = _withdrawError = null;
         if (EvidenceId is { } id) await LoadCustody(id);
