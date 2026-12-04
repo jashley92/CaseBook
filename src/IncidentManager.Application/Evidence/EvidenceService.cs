@@ -215,9 +215,10 @@ public sealed class EvidenceService
         if (size <= 0) throw new ArgumentException("That file is empty.");
         await EvidenceRoom.CheckAsync(db, _store, Limits, size, ct: ct);
         var incoming = await _store.BeginIncomingAsync(ct);
+        EvidenceUploadSessions.Session? s = null;
         try
         {
-            var s = Uploads.Create(_user.UserId, caseId, fileName,
+            s = Uploads.Create(_user.UserId, caseId, fileName,
                 string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType, description, size, incoming,
                 _clock.UtcNow);
             s.Sample = Sample(sample);
@@ -227,6 +228,9 @@ public sealed class EvidenceService
         }
         catch
         {
+            // A start that failed (its state not saved) mustn't keep its session: the browser retries it, and each one
+            // left behind would hold one of the person's upload slots until the idle sweep.
+            if (s is not null) Uploads.Forget(s);
             await _store.DiscardIncomingAsync(incoming);
             throw;
         }
