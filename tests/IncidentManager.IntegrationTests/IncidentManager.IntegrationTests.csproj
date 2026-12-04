@@ -30,6 +30,11 @@
     <ProjectReference Include="..\..\src\IncidentManager.KeyTool\IncidentManager.KeyTool.csproj" />
   </ItemGroup>
 
+  <!-- CAP-46: the query budget (QueryBudget/QueryBudgetTests.cs) compares with this file; CASEBOOK_UPDATE_BUDGET=1 rewrites it. -->
+  <ItemGroup>
+    <None Include="Golden\query-budget.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- How tests wait (Waits.Until, Waits.Hang), shared by both test projects. -->
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
