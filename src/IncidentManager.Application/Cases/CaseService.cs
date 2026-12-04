@@ -1767,11 +1767,23 @@ public sealed class CaseService
     }
 
     /// <summary>BUG-09: removes one regulator's notice (a mis-entry); its clock runs again.</summary>
-    public async Task RemoveNoticeAsync(Guid id, string jurisdiction, CancellationToken ct = default)
+    /// <param name="expectedNotifiedAtUtc">BUG-594: the notice's time as the page showed it. Given, the removal is refused when
+    /// a colleague corrected the notice since, so a stale page doesn't delete theirs and restart that regulator's clock.</param>
+    /// <param name="expectedDetailsStamp">CAP-07: how it was notified as the page showed it
+    /// (<see cref="JurisdictionNotice.DetailsConcurrencyStamp"/>); given, refused likewise when that changed.</param>
+    public async Task RemoveNoticeAsync(Guid id, string jurisdiction, Shown<DateTimeOffset?>? expectedNotifiedAtUtc = null,
+        string? expectedDetailsStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadWithNoticesAsync(db, id, ct);
+        // Already gone, there is nothing of anyone's to lose: the second remove below removes nothing, as before.
+        var notice = c.JurisdictionNotices.FirstOrDefault(n => n.Jurisdiction == NoticeCode(jurisdiction).ToUpperInvariant());
+        if (notice is not null
+            && ((expectedNotifiedAtUtc is { } shown && shown.Value != notice.NotifiedAtUtc)
+                || (expectedDetailsStamp is not null && expectedDetailsStamp != notice.DetailsConcurrencyStamp())))
+            throw new StaleEditException(Stamp(notice.NotifiedAtUtc),
+                "Someone else changed this regulator's notice while you were looking. Review it, then remove it again if it's still a mis-entry.");
         var now = _clock.UtcNow;
         var hadNotices = c.JurisdictionNotices.Count;
         c.RemoveNotice(jurisdiction, _user.UserId, now);

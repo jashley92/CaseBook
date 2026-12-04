@@ -203,6 +203,39 @@ public sealed class NoticeDetailsTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task Removing_a_notice_from_a_stale_page_leaves_a_colleagues_correction_standing(string provider)
+    {
+        using var database = Open(provider);
+        var svc = NewService(database);
+        var id = await NewCaseAsync(svc);
+        var first = _clock.UtcNow.AddHours(-3);
+        await svc.RecordNoticeAsync(id, "NY", first);
+        var shown = await NoticeAsync(database, id);
+
+        // A colleague corrects the time; the page that showed the first one can't remove theirs.
+        var corrected = _clock.UtcNow.AddHours(-1);
+        await svc.RecordNoticeAsync(id, "NY", corrected, Shown.Of<DateTimeOffset?>(first));
+        var ex = await Assert.ThrowsAsync<StaleEditException>(() =>
+            svc.RemoveNoticeAsync(id, "NY", Shown.Of<DateTimeOffset?>(first), shown.DetailsConcurrencyStamp()));
+        ex.Message.Should().Contain("changed this regulator's notice");
+        (await NoticeAsync(database, id)).NotifiedAtUtc.Should().Be(corrected);
+
+        // Or corrects how it was notified, keeping the time.
+        var timed = await NoticeAsync(database, id);
+        await svc.UpdateNoticeDetailsAsync(id, "NY", new NoticeDetails(NoticeMethod.Phone, "CALL-7"), timed.DetailsConcurrencyStamp());
+        await Assert.ThrowsAsync<StaleEditException>(() =>
+            svc.RemoveNoticeAsync(id, "NY", Shown.Of<DateTimeOffset?>(corrected), timed.DetailsConcurrencyStamp()));
+        (await NoticeAsync(database, id)).Reference.Should().Be("CALL-7");
+
+        // A page showing the notice as it stands removes it.
+        var current = await NoticeAsync(database, id);
+        await svc.RemoveNoticeAsync(id, "NY", Shown.Of<DateTimeOffset?>(current.NotifiedAtUtc), current.DetailsConcurrencyStamp());
+        await using var db = database.NewContext();
+        (await db.JurisdictionNotices.AnyAsync(n => n.CaseId == id)).Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task The_details_reach_the_milestone_the_report_its_template_fields_and_the_legal_register(string provider)
     {
         using var database = Open(provider);
