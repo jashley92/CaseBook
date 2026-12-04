@@ -4278,6 +4278,10 @@ public sealed class CaseService
             throw new InvalidOperationException("This file is a screenshot on a timeline entry. Unlink it in the entry's edit, or retract the entry, first.");
         if (await db.Evidence.AnyAsync(e => e.CaseId == to.Id && e.Sha256 == ev.Sha256 && e.WithdrawnAtUtc == null, ct))
             throw new InvalidOperationException($"{to.CaseNumber} holds this file already. Withdraw it here instead.");
+        // PROD-55: the copy is a second stored file (the withdrawn original counts until it's purged), so it's checked
+        // against the quota and the free-space reserve as an upload is.
+        await Evidence.EvidenceRoom.CheckAsync(db, _evidenceStore, _evidenceLimits?.CurrentValue ?? new(), ev.SizeBytes,
+            checkFileSize: false, ct: ct);
 
         Abstractions.StoredEvidence copy;
         await using (var source = await _evidenceStore.OpenReadAsync(ev.StoragePath, ev.StoredEncrypted, ct))

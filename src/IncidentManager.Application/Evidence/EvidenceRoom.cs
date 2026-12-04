@@ -71,11 +71,13 @@ public static class EvidenceRoom
     }
 
     /// <summary>Refuses (with a message for the uploader) a file of <paramref name="size"/> bytes that doesn't fit.</summary>
+    /// <param name="checkFileSize">False for a copy of a file already taken (a move), which passed the largest-file limit
+    /// when it was uploaded: only the quota and the free space apply to it.</param>
     public static async Task CheckAsync(IAppDbContext db, IEvidenceStore store, EvidenceStorageOptions o, long size,
-        bool alreadyStored = false, CancellationToken ct = default)
+        bool alreadyStored = false, bool checkFileSize = true, CancellationToken ct = default)
     {
         if (size < 0) throw new ArgumentException("That file's size couldn't be read. Try again.");
-        if (size > o.MaxUploadBytes)
+        if (checkFileSize && size > o.MaxUploadBytes)
             throw new SettingLimitException($"That file is {Size(size)}; the largest file CaseBook takes is {Size(o.MaxUploadBytes)}. " +
                                         "An administrator can raise the limit (Administration › Evidence storage).", "Evidence:MaxUploadMB");
         var use = await UseAsync(db, store, o, ct: ct);
