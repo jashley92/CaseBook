@@ -132,9 +132,9 @@ public sealed class EvidenceIntegrityVerifier
 
         // A purge doesn't take the gate, so one can delete a file after its row was read above: that file is gone on
         // purpose, not missing, so it's dropped from the run rather than alarmed as possible tampering.
-        if (drifts.Any(d => d.Kind == EvidenceDriftKind.Missing))
+        var missing = drifts.Where(d => d.Kind == EvidenceDriftKind.Missing).Select(d => d.EvidenceId).ToList();
+        if (missing.Count > 0)
         {
-            var missing = drifts.Where(d => d.Kind == EvidenceDriftKind.Missing).Select(d => d.EvidenceId).ToList();
             HashSet<Guid> purged;
             using (var db = _factory.CreateDbContext())
                 purged = (await db.Evidence.AsNoTracking().IgnoreQueryFilters()

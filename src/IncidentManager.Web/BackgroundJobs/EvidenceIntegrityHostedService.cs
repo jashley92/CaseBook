@@ -9,7 +9,8 @@ namespace IncidentManager.Web.BackgroundJobs;
 /// in-app banner) when stored bytes no longer match their recorded SHA-256. Runs at startup, then once in every
 /// <c>Integrity:EvidenceVerify:IntervalHours</c> interval (counted from midnight UTC). PROD-53: each run re-hashes one
 /// share of the files (the first after start-up checks them all), so that every file is checked at least once in
-/// <c>Integrity:EvidenceVerify:PassDays</c> days and a large store isn't read end to end every run. Gated by <c>Integrity:EvidenceVerify:Enabled</c> (off by default).
+/// <c>Integrity:EvidenceVerify:PassDays</c> days and a large store isn't read end to end every run. Gated by
+/// <c>Integrity:EvidenceVerify:Enabled</c> (off by default).
 ///
 /// Singleton hosted service; <see cref="EvidenceIntegrityVerifier"/> is scoped, so a new scope is created
 /// per cycle. Mirrors <see cref="IntegritySealHostedService"/>.
