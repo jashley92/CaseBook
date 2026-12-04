@@ -1318,7 +1318,9 @@ public sealed class CaseService
     /// HR-01: what closing a case records: the outcome (a <c>CaseOutcome</c> key) and the closing brief: what happened
     /// (the summary) and what the team concluded (the working assessment's final version).
     /// </summary>
-    public sealed record CaseClosing(string OutcomeKey, string Summary, string Conclusion);
+    /// <param name="ExpectedBriefId">The brief version the close-out's text started from (<see cref="Guid.Empty"/> when
+    /// there was none); null skips the check.</param>
+    public sealed record CaseClosing(string OutcomeKey, string Summary, string Conclusion, Guid? ExpectedBriefId = null);
 
     /// <param name="containment">BUG-165: when moving past Containment without it, when it was contained or why it
     /// wasn't needed. FR-51: moving on from Containment before it was marked contained, when it was contained.</param>
@@ -1355,6 +1357,11 @@ public sealed class CaseService
             var current = c.Briefs.FirstOrDefault(b => b.IsCurrent);
             if (current is null || current.Summary != summary || current.WorkingAssessment != conclusion)
             {
+                // A close-out started from an older brief would supersede a colleague's newer one unseen: refuse it,
+                // as ReviseBriefAsync does, so the analyst reviews theirs first.
+                if (closing!.ExpectedBriefId is { } expected && (current?.Id ?? Guid.Empty) != expected)
+                    throw new StaleEditException(current?.Id.ToString() ?? "",
+                        "The brief changed while you were writing the close-out: someone saved a newer version. Review it on the case, then close again to replace it with your text.");
                 // Recorded at the same instant as the close, so the brief doesn't read as out of date because of it.
                 var nextSteps = CaseNext.Snapshot(c, now, u => _users?.DisplayFor(u) ?? u);
                 c.ReviseBrief(summary, conclusion, current?.Known, current?.OpenQuestions, nextSteps, _user.UserId, now);

@@ -132,7 +132,8 @@
         if (t.NeedsOverride && string.IsNullOrWhiteSpace(t.Override))
         { Draft.Error = "Enter an override justification for the unmet requirements."; return; }
         if (t.RationaleError(Draft.Conclusion) is { } m) { Draft.Error = m; return; }
-        var closing = new CaseService.CaseClosing(Draft.Outcome ?? "", Draft.LinkedSummary(Case) ?? "", Draft.LinkedConclusion(Case) ?? "");
+        var closing = new CaseService.CaseClosing(Draft.Outcome ?? "", Draft.LinkedSummary(Case) ?? "", Draft.LinkedConclusion(Case) ?? "",
+            Draft.BriefId);
         var (id, number) = (Case.Id, Case.CaseNumber);   // BUG-337: a case switch may come while this saves
         try
         {
@@ -146,6 +147,12 @@
         }
         catch (ForbiddenException) { await OnForbidden.InvokeAsync(new(id, number)); }
         catch (GateNotSatisfiedException ex) { Refused(id, number, ex.Message); }
+        catch (StaleEditException ex)
+        {
+            // A colleague saved a newer brief since the text started: say so; having seen it, the next Close replaces it.
+            if (Draft.IsFor(id)) Draft.BriefId = Guid.TryParse(ex.CurrentStamp, out var b) ? b : Guid.Empty;
+            Refused(id, number, ex.Message);
+        }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { Refused(id, number, ex.Message); }
     }
 

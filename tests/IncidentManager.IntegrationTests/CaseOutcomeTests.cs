@@ -175,6 +175,34 @@ public sealed class CaseOutcomeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_close_out_started_from_an_older_brief_is_refused_rather_than_superseding_a_colleagues_newer_one()
+    {
+        var (db, svc, id) = await OpenCaseAsync();
+        await using var _ = db;
+        // Analyst A opens Close-out: the boxes start from the current brief (version 2).
+        var prefilled = (await svc.GetDetailAsync(id))!.Briefs.Single(b => b.IsCurrent);
+        // Analyst B saves a newer brief meanwhile.
+        await svc.ReviseBriefAsync(id, prefilled.Id, "Session token replayed from a Tor exit node.",
+            "Account takeover via token theft, not MFA fatigue.", prefilled.Known, prefilled.OpenQuestions);
+
+        // A closes with the text the boxes started with.
+        var stale = new CaseService.CaseClosing(CaseOutcomeCatalog.Confirmed, prefilled.Summary!, "Probably MFA fatigue.",
+            ExpectedBriefId: prefilled.Id);
+        await svc.Invoking(s => s.ChangePhaseAsync(id, CasePhase.Closed, null, closing: stale))
+            .Should().ThrowAsync<StaleEditException>().WithMessage("*brief*changed*");
+
+        var c = (await svc.GetDetailAsync(id))!;
+        c.Phase.Should().NotBe(CasePhase.Closed);
+        c.Briefs.Single(b => b.IsCurrent).WorkingAssessment.Should().Be("Account takeover via token theft, not MFA fatigue.",
+            "the colleague's newer brief stays current");
+
+        // Having seen it, A closes again from the now-current brief: that goes through.
+        var current = c.Briefs.Single(b => b.IsCurrent);
+        await svc.ChangePhaseAsync(id, CasePhase.Closed, null, closing: stale with { ExpectedBriefId = current.Id });
+        (await svc.GetDetailAsync(id))!.Phase.Should().Be(CasePhase.Closed);
+    }
+
+    [Fact]
     public async Task An_unchanged_closing_brief_does_not_add_a_version_and_the_list_filters_by_outcome()
     {
         var (db, svc, id) = await OpenCaseAsync();
