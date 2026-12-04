@@ -3140,11 +3140,17 @@ public sealed class CaseService
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task RemoveEntityAsync(Guid id, Guid entityId, CancellationToken ct = default)
+    /// <param name="expectedStamp">The entity's row hash as the page showed it. Given, the removal is refused when someone
+    /// changed the entity since (a colleague's Malicious verdict, say), so a stale row doesn't delete their finding.</param>
+    public async Task RemoveEntityAsync(Guid id, Guid entityId, string? expectedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedStamp is not null && c.Entities.FirstOrDefault(e => e.Id == entityId) is { } current
+            && !string.Equals(current.RowHash ?? "", expectedStamp, StringComparison.Ordinal))
+            throw new StaleEditException(current.RowHash ?? "", "Someone changed this entity while you were looking " +
+                $"(it's now {current.Disposition}), so it wasn't removed. Review it, then remove it again if it should go.");
         c.RemoveEntity(entityId, _user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
     }

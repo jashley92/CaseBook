@@ -40,7 +40,7 @@ public class StaleEditStampTests
         ["ReopenAsync"] = OneWay, ["MarkContainedAsync"] = OneWay, ["SupersedeAsync"] = OneWay, ["CompleteActionItemAsync"] = OneWay, ["CancelActionItemAsync"] = OneWay,
         ["ChangeOriginAsync"] = "a transition with a reason, refused when the case already has that origin (so a second one, made on a stale view, fails)",
         ["SetEntityPinnedAsync"] = Toggle, ["SetLegalHoldAsync"] = Toggle, ["SetRestrictedAsync"] = Toggle, ["SetArchivedAsync"] = Toggle,
-        ["RemoveCaseLinkAsync"] = Removes, ["RemoveEntityAsync"] = Removes,
+        ["RemoveCaseLinkAsync"] = Removes,
         ["RemoveTechniqueAsync"] = Removes, ["UnlinkAsync"] = Removes, ["UnassignAsync"] = Removes,
         ["AssignAsync"] = Pick, ["ReassignAsync"] = "judged on the case as it stands now (BUG-306): someone already on it keeps their seat",
         ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,

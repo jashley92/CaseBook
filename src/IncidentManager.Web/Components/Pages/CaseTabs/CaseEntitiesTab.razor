@@ -425,7 +425,7 @@ else
                                         <button type="button" class="btn btn-outline-secondary" title="Edit" @onclick="() => StartEntityEdit(e)">
                                             <span class="bi bi-pencil" aria-hidden="true"></span><span class="im-ent-act-word">Edit</span>
                                         </button>
-                                        <button type="button" class="btn btn-outline-danger" title="Remove" @onclick='() => Confirm($"Remove entity {e.Value}? Its relationships are removed too. (An entity an attack step names as actor or target stays until the step changes.)", () => RemoveEntity(e.Id))'>
+                                        <button type="button" class="btn btn-outline-danger" title="Remove" @onclick='() => Confirm($"Remove entity {e.Value}? Its relationships are removed too. (An entity an attack step names as actor or target stays until the step changes.)", () => RemoveEntity(e.Id, e.RowHash ?? ""))'>
                                             <span class="bi bi-trash3" aria-hidden="true"></span><span class="im-ent-act-word">Remove</span>
                                         </button>
                                     </AuthorizeView>
@@ -1263,11 +1263,13 @@ else
         }
     }
 
-    private Task RemoveEntity(Guid entityId) => _removing.Run(() => RemoveEntityCore(entityId));
+    // The row as it was shown goes with the removal, so a colleague's verdict made meanwhile is refused rather than deleted.
+    private Task RemoveEntity(Guid entityId, string shownStamp) => _removing.Run(() => RemoveEntityCore(entityId, shownStamp));
 
-    private async Task RemoveEntityCore(Guid entityId)
+    private async Task RemoveEntityCore(Guid entityId, string shownStamp)
     {
-        try { await Cases.RemoveEntityAsync(CaseId, entityId); }
+        try { await Cases.RemoveEntityAsync(CaseId, entityId, shownStamp); }
+        catch (StaleEditException ex) { Toasts.Error(ex.Message); await OnChanged.InvokeAsync(); return; }   // the row reloads with theirs
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException) { Toasts.Error($"Couldn't remove the entity. {ex.Message}"); return; }
         await OnChanged.InvokeAsync();
         await LoadOverlaps(); // keep the overlap map in sync with the current entity set
