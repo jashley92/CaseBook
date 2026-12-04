@@ -232,14 +232,16 @@ public static class CaseImportJson
 
         /// <summary>A wall-clock time in <paramref name="zone"/>, in UTC. One in the spring-forward gap is read with the
         /// standard offset, which lands just after the jump (02:30 becomes 03:30); one in the repeated autumn hour as the
-        /// later (standard-time) instant. Held at the calendar's ends rather than throwing (BUG-577).</summary>
+        /// later (standard-time) instant. Held at the calendar's ends rather than throwing (BUG-577). It keeps the zone's
+        /// offset, as a stated offset does, so a date-only step keeps the date written (not the day before east of UTC).</summary>
         internal static DateTimeOffset InZone(DateTime local, TimeZoneInfo zone)
         {
             local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
             var offset = zone.IsInvalidTime(local) ? zone.BaseUtcOffset
                 : zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Min()
                 : zone.GetUtcOffset(local);
-            return Common.Instants.FromLocalClamped(local, offset);
+            var utc = Common.Instants.FromLocalClamped(local, offset);
+            return utc == DateTimeOffset.MinValue || utc == DateTimeOffset.MaxValue ? utc : utc.ToOffset(offset);
         }
 
         public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
