@@ -311,6 +311,35 @@ public sealed class ImportReviewNoticeTests : IDisposable
     }
 
     [Fact]
+    public async Task One_into_a_restricted_case_that_was_removed_stays_its_audiences_alone(/* bug: removed restricted target */)
+    {
+        var c = await RestrictedCaseAsync();
+        var svc = Import(_submitter);
+        await SubmitAsync(svc, Doc(c.Id));
+        _clock.UtcNow = _clock.UtcNow.AddHours(30);
+        await using (var db = new AppDbContext(Options()))
+        {
+            // An administrator archives and removes the case while its import waits for review.
+            var stored = await db.Cases.SingleAsync(x => x.Id == c.Id);
+            db.Entry(stored).Property(x => x.RemovedAtUtc).CurrentValue = _clock.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var outsider = new TestCurrentUser { UserId = "outsider", RoleSet = [AppRole.Analyst] };
+        var teammate = new TestCurrentUser { UserId = "teammate", RoleSet = [AppRole.Analyst] };
+        (await new PendingImportQueue(Factory(), outsider).WaitingAsync()).Should().Be(PendingImportCount.None,
+            "removing the case doesn't open its queued import to people outside it");
+        (await Import(outsider).CountPendingAsync()).Should().Be(0);
+        (await new PendingImportQueue(Factory(), teammate).WaitingAsync())!.Count.Should().Be(1, "its audience can still clear it");
+
+        var audience = new ReminderAudience(_users, new BuiltInRoles());
+        (await PendingImportQueue.WaitingForAsync(Factory(), "outsider", TimeSpan.FromHours(24), _clock.UtcNow, _users,
+            new BuiltInRoles(), audience)).Count.Should().Be(0);
+        (await PendingImportQueue.WaitingForAsync(Factory(), "teammate", TimeSpan.FromHours(24), _clock.UtcNow, _users,
+            new BuiltInRoles(), audience)).Count.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Applying_a_queued_import_emits_5515_naming_the_pending_import()
     {
         var siem = new CapturingSecurityEventSink();

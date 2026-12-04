@@ -1034,6 +1034,67 @@ public sealed class EvidenceKeyringTests : IDisposable
     }
 
     [Fact]
+    public async Task A_package_sent_while_its_plain_files_are_converted_reads_each_as_it_is_stored_then(/* package vs conversion */)
+    {
+        await using (var ctx = _database.NewContext()) await DevDataSeeder.SeedAsync(ctx, _clock);
+        Guid caseId;
+        await using (var ctx = _database.NewContext()) caseId = (await ctx.Cases.FirstAsync()).Id;
+        // Stored before encryption was on: plain, and recorded so.
+        var plainStore = new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }));
+        var contents = new[] { "first recording"u8.ToArray(), "second recording"u8.ToArray() };
+        var ids = new List<Guid>();
+        await using (var raw = _database.NewContext())
+        {
+            for (var i = 0; i < contents.Length; i++)
+            {
+                var s = await plainStore.SaveAsync(caseId, new MemoryStream(contents[i]));
+                var row = new IncidentManager.Domain.Entities.Evidence
+                {
+                    CaseId = caseId, OriginalFileName = $"call{i}.wav", ContentType = "", SizeBytes = s.SizeBytes, Sha256 = s.Sha256,
+                    StoragePath = s.StoragePath, StoredEncrypted = s.Encrypted, CreatedBy = "seed", CreatedAtUtc = _clock.UtcNow.AddMinutes(i),
+                };
+                raw.Evidence.Add(row);
+                ids.Add(row.Id);
+            }
+            await raw.SaveChangesAsync();
+        }
+
+        var server = Installed("CaseBook evidence server");
+        using var recovery = NewCertificate("r");
+        var ring = Ring(On(server, RecoveryCer(recovery)));
+        (await ring.LoadAsync()).Should().Be(EvidenceKeyState.Ready);
+        var store = new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }), ring);
+        var user = new TestCurrentUser { RoleSet = [AppRole.IncidentCommander] };
+        var limits = new TestOptionsMonitor<EvidenceStorageOptions>(new EvidenceStorageOptions { MinFreeSpaceGB = 0 });
+        var tickets = new EvidencePackageTickets();
+        var gate = new IncidentManager.Application.Integrity.EvidenceFileGate();
+        var svc = new EvidenceService(_database.Factory(), store, user, _clock, _audit, limits, packages: tickets, files: gate);
+        var cases = new IncidentManager.Application.Cases.CaseService(_database.Factory(), user, _clock,
+            new CaseNumberGenerator(_database.NewContext()), new IncidentManager.Application.Cases.CreateCaseValidator(), new NoOpCaseNotifications(),
+            new IncidentManager.Application.StageGates.StageGateEvaluator(), new TestSlaTargets(), evidenceLimits: limits, evidencePackages: tickets);
+        var conversion = new EvidenceConversion(Scopes(), ring, Options.Create(new EvidenceStoreOptions { RootPath = Evidence }),
+            Options.Create(new ReportOutputOptions { RootPath = Reports }), gate, new EvidenceConversionStatus());
+
+        var package = await svc.OpenPackageAsync((await cases.StageEvidencePackageAsync(caseId, ids, "Prosecutor", null, "Disclosure")).Ticket);
+        package.Files.Should().OnlyContain(f => f.Evidence.StoredEncrypted == false, "taken before the conversion");
+
+        // The conversion reaches the files while the package is being sent: the first is being read, the second is still to come.
+        var reading = await svc.OpenPackagedFileAsync(package.Files[0]);
+        (await conversion.RunAsync(100)).Should().Be(1, "the file being read waits for the next run");
+        await using (var ctx = _database.NewContext())
+            (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == package.Files[0].Evidence.Id)).StoredEncrypted
+                .Should().BeFalse("not recorded as encrypted over the plain file being read");
+        (await ReadAll(reading)).Should().Equal(contents[0]);
+        (await ReadAll(await svc.OpenPackagedFileAsync(package.Files[1]))).Should().Equal(contents[1],
+            "a file converted since the package was opened is decrypted, never sent as its ciphertext");
+
+        (await conversion.RunAsync(100)).Should().Be(1, "no longer held");
+        (await ReadAll(await svc.OpenPackagedFileAsync(package.Files[0]))).Should().Equal(contents[0]);
+        var (_, download) = await svc.OpenAsync(package.Files[0].Evidence.Id, recordDownload: false);
+        (await ReadAll(download)).Should().Equal(contents[0]);
+    }
+
+    [Fact]
     public async Task An_encrypted_upload_resumes_after_a_restart_and_reads_back_whole(/* PROD-59 */)
     {
         var server = Installed("CaseBook evidence server");
