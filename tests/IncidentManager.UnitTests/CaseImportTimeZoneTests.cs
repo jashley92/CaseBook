@@ -181,4 +181,27 @@ public sealed class CaseImportTimeZoneTests
         row.OccurredAtUtc.Should().Be(new DateTimeOffset(2026, 9, 8, 12, 0, 0, TimeSpan.Zero));
         row.OccurredUntilUtc.Should().Be(new DateTimeOffset(2026, 9, 10, 12, 0, 0, TimeSpan.Zero));
     }
+
+    private static string TaskDue(string due, string name = "dueAt") => $$"""
+        {
+          "format": "casebook-case-import", "schemaVersion": 1,
+          "target": { "newCase": { "title": "Due test", "severity": "Medium" } },
+          "actionItems": [ { "title": "Rotate keys", "{{name}}": "{{due}}" }, { "title": "Timed", "dueAt": "2026-10-05T09:00:00" } ]
+        }
+        """;
+
+    // A task due on a bare date is due at the end of that day on the organization's calendar (23:59 there), as the UI
+    // stores a bare date, not at midnight at its start in the zone it was read in (a day early in New York).
+    [Theory]
+    [InlineData("dueAt")]
+    [InlineData("dueAtUtc")]
+    public void A_task_due_on_a_bare_date_is_due_at_the_end_of_that_day_on_the_organizations_calendar(string name)
+    {
+        var parsed = CaseImportService.Parse(TaskDue("2026-10-05", name));
+        var rows = CaseImportService.BuildPreviewCore(parsed.Document!, Later, Eastern).ActionItems;
+
+        rows[0].DueAtUtc.Should().Be(new DateTimeOffset(2026, 10, 5, 23, 59, 0, TimeSpan.FromHours(-4)));
+        rows[1].DueAtUtc.Should().Be(new DateTimeOffset(2026, 10, 5, 9, 0, 0, TimeSpan.Zero), "a time is kept as read");
+        parsed.UnzonedTimes.Should().Be(1, "only the timed due was read in a zone");
+    }
 }

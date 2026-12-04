@@ -38,12 +38,14 @@ public sealed class CaseImportService
     private readonly PendingImportSignal? _signal;
     private readonly ISecurityEventSink? _siem;
     private readonly ILogger<CaseImportService>? _log;   // CAP-01 review: the reviewers' notice, told in the background
+    private readonly IOrganizationTimeZone? _zone;   // the calendar a task due on a bare date is read on
 
     public CaseImportService(IAppDbContextFactory factory, ICurrentUser user, IClock clock, CaseService cases,
         IAuditWriter? audit = null, ICaseNotifications? notifications = null, IUserDirectory? users = null,
         IRoleDirectory? roles = null, Notifications.ReminderAudience? audience = null, PendingImportSignal? signal = null,
-        ISecurityEventSink? siem = null, ILogger<CaseImportService>? log = null)
+        ISecurityEventSink? siem = null, ILogger<CaseImportService>? log = null, IOrganizationTimeZone? zone = null)
     {
+        _zone = zone;
         _log = log;
         _audit = audit;
         _factory = factory;
@@ -143,7 +145,8 @@ public sealed class CaseImportService
         if (TooMany(doc) is { } tooMany) return CaseImportParse.Fail(tooMany);
 
         if (FoldTimeNames(doc) is { } clash) return CaseImportParse.Fail(clash);   // BUG-663
-        return CaseImportParse.Success(doc) with { UnzonedTimes = times.Unzoned, UnzonedZone = zone };
+        var dueDays = MarkDueDays(json, doc);   // a bare-date due isn't read in the zone, so it isn't counted as one
+        return CaseImportParse.Success(doc) with { UnzonedTimes = times.Unzoned - dueDays, UnzonedZone = zone };
     }
 
     /// <summary>
@@ -182,6 +185,34 @@ public sealed class CaseImportService
         return null;
     }
 
+    // A task due written as a bare date ("2026-10-05") was read as midnight at the start of that day in the reading zone,
+    // almost a day before the end of the day the UI stores for one. Marks each such task with its date; returns how many.
+    private static int MarkDueDays(string json, CaseImportDocument doc)
+    {
+        if (doc.ActionItems is not { Count: > 0 } tasks) return 0;
+        using var d = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        var marked = 0;
+        foreach (var p in d.RootElement.EnumerateObject())
+        {
+            if (!string.Equals(p.Name, "actionItems", StringComparison.OrdinalIgnoreCase) || p.Value.ValueKind != JsonValueKind.Array) continue;
+            var i = 0;
+            foreach (var item in p.Value.EnumerateArray())
+            {
+                if (i < tasks.Count && tasks[i] is { } task && item.ValueKind == JsonValueKind.Object)
+                    foreach (var f in item.EnumerateObject())
+                        if ((string.Equals(f.Name, "dueAt", StringComparison.OrdinalIgnoreCase) || string.Equals(f.Name, "dueAtUtc", StringComparison.OrdinalIgnoreCase))
+                            && f.Value.ValueKind == JsonValueKind.String
+                            && DateOnly.TryParseExact(f.Value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+                        {
+                            task.DueDay = day;
+                            marked++;
+                        }
+                i++;
+            }
+        }
+        return marked;
+    }
+
     // The top-level "timeZone", if the document has one (null when it doesn't, or isn't JSON; Deserialize reports that).
     private static string? StatedTimeZone(string json)
     {
@@ -212,7 +243,7 @@ public sealed class CaseImportService
     private async Task<CaseImportPreview> PreviewAsync(CaseImportDocument doc, Guid? intoCaseId, bool resolveDetection,
         CancellationToken ct)
     {
-        var preview = BuildPreviewCore(doc, _clock.UtcNow);
+        var preview = BuildPreviewCore(doc, _clock.UtcNow, _zone?.Current);
         // BUG-542: REV-14, as CreateCase offers it: a rung this user can't file is dropped here, so the import page and the
         // API's preview agree, and Apply doesn't fail as Forbidden. A reviewer previews a queued one again under their role.
         if (preview.NewCase is { Classification: { } cls } nc && !_user.Has(Permission.ChangeClassification))
@@ -380,7 +411,7 @@ public sealed class CaseImportService
     /// CAP-35: why a v2 document's history can't be applied (out of order, before detection, in the future, a close
     /// without its outcome), or null. The API refuses such a document before queueing it, so the producer hears at once.
     /// </summary>
-    public string? CheckHistory(CaseImportDocument doc) => BuildPreviewCore(doc, _clock.UtcNow).HistoryProblem;
+    public string? CheckHistory(CaseImportDocument doc) => BuildPreviewCore(doc, _clock.UtcNow, _zone?.Current).HistoryProblem;
 
     /// <summary>Resolves a case the current user is allowed to see, by id — for the existing-case target.</summary>
     public async Task<(Guid Id, string CaseNumber, string Title, CaseOrigin Origin)?> ResolveCaseAsync(Guid id, CancellationToken ct = default)
@@ -1326,7 +1357,8 @@ public sealed class CaseImportService
     /// entities are de-duplicated, future-dated timeline entries are flagged and excluded, and empty rows are
     /// dropped. Pure — used directly by unit tests.
     /// </summary>
-    public static CaseImportPreview BuildPreviewCore(CaseImportDocument doc, DateTimeOffset nowUtc)
+    /// <param name="organization">The organization's zone, whose calendar a task due on a bare date is read on (UTC if null).</param>
+    public static CaseImportPreview BuildPreviewCore(CaseImportDocument doc, DateTimeOffset nowUtc, TimeZoneInfo? organization = null)
     {
         var p = new CaseImportPreview { TargetKind = CaseImportTargetKind.NewCase };
         p.Origin = Clamp(doc.Origin, MaxSource, "Origin", p.Warnings);
@@ -1485,7 +1517,9 @@ public sealed class CaseImportService
             {
                 Title = title!,
                 Owner = Clamp(a.Owner, MaxOwner, "Task owner", p.Warnings),
-                DueAtUtc = a.DueAtUtc
+                DueAtUtc = a.DueDay is { } day   // a bare date is the end of that day on the organization's calendar (WF-64)
+                    ? CaseImportJson.UtcUnlessStated.InZone(day.ToDateTime(new TimeOnly(23, 59)), organization ?? TimeZoneInfo.Utc)
+                    : a.DueAtUtc
             });
         }
         if (droppedTasks > 0) p.Warnings.Add(droppedTasks == 1 ? "1 task had no title and was skipped." : $"{droppedTasks} tasks had no title and were skipped.");
