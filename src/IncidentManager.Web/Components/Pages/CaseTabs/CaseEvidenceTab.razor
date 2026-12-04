@@ -515,10 +515,8 @@
 
     private void AskPlainDownload(Evidence ev)
     {
-        var why = EvidenceRisk.Sentence(ev.OriginalFileName, ev.ContentType) ?? "It can run on your computer.";
         _confirm?.Ask(this, $"Download {ev.OriginalFileName} as a plain file?",
-            $"{why} Opened on your computer it could start, and your antivirus may delete it on arrival. " +
-            $"“Download safely” gives it inside a zip with the password “{EvidenceRisk.ZipPassword}” instead.",
+            EvidenceRisk.PlainFileWarning(ev.OriginalFileName, ev.ContentType),
             "Download the plain file", () =>
             {
                 Nav.NavigateTo($"evidence/{ev.Id}", forceLoad: true);

@@ -1316,6 +1316,9 @@ public sealed class CaseImportService
 
     // ── Pure preview construction (no I/O) ───────────────────────────────────────────────────────
 
+    /// <summary>12:00 UTC on the calendar date as written (in the time's own offset), how a stated date is stored.</summary>
+    private static DateTimeOffset WrittenDate(DateTimeOffset t) => StepTiming.DateAnchor(DateOnly.FromDateTime(t.DateTime));
+
     /// <summary>
     /// Validates and normalizes a document into an editable preview, defaulting to a <b>new-case</b> target.
     /// Untrusted-input handling: strings are trimmed and clamped, unknown enum values fall back to a safe
@@ -1384,8 +1387,8 @@ public sealed class CaseImportService
                 }
                 else if (row.Precision == TimePrecision.Window)
                 {
-                    if (t.OccurredUntilUtc is { } until && StepTiming.DateAnchor(until) > StepTiming.DateAnchor(t.OccurredAtUtc!.Value))
-                        row.OccurredUntilUtc = until;
+                    if (t.OccurredUntilUtc is { } until && WrittenDate(until) > WrittenDate(t.OccurredAtUtc!.Value))
+                        row.OccurredUntilUtc = WrittenDate(until);
                     else
                     {
                         row.Precision = TimePrecision.Day;
@@ -1399,7 +1402,8 @@ public sealed class CaseImportService
             }
             else if (t.OccurredAtUtc is { } occ)
             {
-                row.OccurredAtUtc = occ;
+                // A stated date is the one written, in the offset it was read in; its UTC date is a day early east of UTC.
+                row.OccurredAtUtc = row.Precision is TimePrecision.Day or TimePrecision.OnOrBefore or TimePrecision.Window ? WrittenDate(occ) : occ;
                 if (occ > nowUtc)
                 {
                     row.Include = false;

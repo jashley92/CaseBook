@@ -164,8 +164,10 @@ public sealed class CaseService
         Microsoft.Extensions.Options.IOptionsMonitor<Evidence.EvidenceStorageOptions>? evidenceLimits = null,
         Evidence.EvidencePackageTickets? evidencePackages = null,
         IRelatedExclusionsProvider? relatedExclusions = null,
-        IFullTextSearch? fullText = null)
+        IFullTextSearch? fullText = null,
+        Microsoft.Extensions.Options.IOptionsMonitor<Reporting.ReportingOptions>? reporting = null)
     {
+        _reporting = reporting;
         _relatedExclusions = relatedExclusions;
         _fullText = fullText;
         _evidencePackages = evidencePackages;
@@ -193,6 +195,7 @@ public sealed class CaseService
     }
 
     private readonly IEvidenceStore? _evidenceStore;   // WF-31
+    private readonly Microsoft.Extensions.Options.IOptionsMonitor<Reporting.ReportingOptions>? _reporting;   // the default TLP an unmarked indicator goes out at
     private readonly Microsoft.Extensions.Options.IOptionsMonitor<Evidence.EvidenceStorageOptions>? _evidenceLimits;   // PROD-55
     private readonly Evidence.EvidencePackageTickets? _evidencePackages;   // CAP-12
     private readonly IRelatedExclusionsProvider? _relatedExclusions;   // CAP-28 exclusions; the shipped defaults without one
@@ -1244,7 +1247,7 @@ public sealed class CaseService
 
     public async Task ReclassifyAsync(Guid id, Classification to, string reason,
         IReadOnlySet<Guid>? attestedRequirementIds = null, string? overrideJustification = null,
-        DateTimeOffset? effectiveAtUtc = null, CancellationToken ct = default)
+        DateTimeOffset? effectiveAtUtc = null, ExpectedClassification? expectedFrom = null, CancellationToken ct = default)
     {
         // WF-53: two Complex Events promoted at once draw the same IRP sequence, and the second save hits the unique index.
         // As creation does, try again from a fresh read (the sequence moves on); a case someone else changed is refused
@@ -1254,7 +1257,7 @@ public sealed class CaseService
         {
             try
             {
-                await ReclassifyOnceAsync(id, to, reason, attestedRequirementIds, overrideJustification, effectiveAtUtc, ct);
+                await ReclassifyOnceAsync(id, to, reason, attestedRequirementIds, overrideJustification, effectiveAtUtc, expectedFrom, ct);
                 return;
             }
             catch (DbUpdateException) when (attempt < 5) { }
@@ -1263,11 +1266,16 @@ public sealed class CaseService
 
     private async Task ReclassifyOnceAsync(Guid id, Classification to, string reason,
         IReadOnlySet<Guid>? attestedRequirementIds, string? overrideJustification,
-        DateTimeOffset? effectiveAtUtc, CancellationToken ct)
+        DateTimeOffset? effectiveAtUtc, ExpectedClassification? expectedFrom, CancellationToken ct)
     {
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
         var from = c.Classification;
+        // A sheet opened before a colleague's change (say an escalation to Breach) would otherwise apply its pick to the
+        // case as it is now: its "raise to Incident" becomes a silent lowering from Breach, with no gate. Refuse it.
+        if (expectedFrom is { } seen && seen.Value != from)
+            throw new StaleEditException(ClassificationStamp(from),
+                $"Someone else changed this case's classification to {Admin.TaxonomyCatalog.DefaultLabel("Classification", from?.ToString() ?? "ComplexEvent")} while this was open.");
 
         // Gate only promotions/escalations (up the ladder or off intake) — de-escalations aren't gated. BUG-60: every
         // rung climbed passes its own gate, so a jump to Breach passes the Incident gate too.
@@ -1300,6 +1308,9 @@ public sealed class CaseService
             EmitLifecycle(c, (s, a, u) => Security.SecurityEvents.CaseReclassified(s, from, to, a, u));
     }
 
+    /// <summary>The stamp a refused reclassify carries: the class the case has now ("" for a Complex Event).</summary>
+    public static string ClassificationStamp(Classification? c) => c?.ToString() ?? "";
+
     /// <summary>F-18's breach-escalation SIEM event. BUG-100: an exercise's is marked EXERCISE, or not sent when the
     /// organization keeps exercise escalations inside CaseBook.</summary>
     private void EmitBreachEscalated(Case c)
@@ -1318,15 +1329,19 @@ public sealed class CaseService
     /// HR-01: what closing a case records: the outcome (a <c>CaseOutcome</c> key) and the closing brief: what happened
     /// (the summary) and what the team concluded (the working assessment's final version).
     /// </summary>
-    public sealed record CaseClosing(string OutcomeKey, string Summary, string Conclusion);
+    /// <param name="ExpectedBriefId">The brief version the close-out's text started from (<see cref="Guid.Empty"/> when
+    /// there was none); null skips the check.</param>
+    public sealed record CaseClosing(string OutcomeKey, string Summary, string Conclusion, Guid? ExpectedBriefId = null);
 
     /// <param name="containment">BUG-165: when moving past Containment without it, when it was contained or why it
     /// wasn't needed. FR-51: moving on from Containment before it was marked contained, when it was contained.</param>
     /// <param name="resolvedAtUtc">BUG-208: when moving past Recovery without it, when it was resolved.</param>
+    /// <param name="expectedFromPhase">The phase the analyst picked the move from; when the case has moved since, the
+    /// move is refused (<see cref="StaleEditException"/>). Null skips the check (the import).</param>
     public async Task ChangePhaseAsync(Guid id, CasePhase to, string? reason,
         IReadOnlySet<Guid>? attestedRequirementIds = null, string? overrideJustification = null,
         DateTimeOffset? effectiveAtUtc = null, CaseClosing? closing = null, ContainmentDecision? containment = null,
-        DateTimeOffset? resolvedAtUtc = null, CancellationToken ct = default)
+        DateTimeOffset? resolvedAtUtc = null, CasePhase? expectedFromPhase = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
@@ -1338,6 +1353,11 @@ public sealed class CaseService
             throw new InvalidOperationException("This case is already closed: someone closed it while you were writing. Reload to see how it was closed.");
         if (closing is not null && !closingNow)
             throw new ArgumentException("An outcome is recorded only when a case is closed.");
+        // A phase sheet opened before a colleague moved the case would otherwise apply from where the case is now: a
+        // backwards move nobody picked, which can also take back their "containment wasn't needed" (BUG-229).
+        if (expectedFromPhase is { } expectedFrom && c.Phase != expectedFrom)
+            throw new StaleEditException(c.Phase.ToString(),
+                $"Someone moved this case to {Admin.TaxonomyCatalog.DefaultLabel("CasePhase", c.Phase.ToString())} while you were choosing. Check the phase, then apply again.");
 
         string? outcomeKey = null;
         if (closingNow)
@@ -1355,6 +1375,11 @@ public sealed class CaseService
             var current = c.Briefs.FirstOrDefault(b => b.IsCurrent);
             if (current is null || current.Summary != summary || current.WorkingAssessment != conclusion)
             {
+                // A close-out started from an older brief would supersede a colleague's newer one unseen: refuse it,
+                // as ReviseBriefAsync does, so the analyst reviews theirs first.
+                if (closing!.ExpectedBriefId is { } expected && (current?.Id ?? Guid.Empty) != expected)
+                    throw new StaleEditException(current?.Id.ToString() ?? "",
+                        "The brief changed while you were writing the close-out: someone saved a newer version. Review it on the case, then close again to replace it with your text.");
                 // Recorded at the same instant as the close, so the brief doesn't read as out of date because of it.
                 var nextSteps = CaseNext.Snapshot(c, now, u => _users?.DisplayFor(u) ?? u);
                 c.ReviseBrief(summary, conclusion, current?.Known, current?.OpenQuestions, nextSteps, _user.UserId, now);
@@ -1833,13 +1858,20 @@ public sealed class CaseService
 
     public const string SeverityRaiseNeedsReason = "Say why the severity is going up; one line is enough.";
 
+    /// <param name="expectedSeverity">The severity the sheet was opened against (what its raising/lowering wording was
+    /// based on). When the case has moved on since, the change is refused so a colleague's change isn't undone.</param>
     public async Task ChangeSeverityAsync(Guid id, Domain.Enums.Severity severity, string? reason = null,
-        DateTimeOffset? effectiveAtUtc = null, CancellationToken ct = default)
+        DateTimeOffset? effectiveAtUtc = null, Domain.Enums.Severity? expectedSeverity = null, CancellationToken ct = default)
     {
         Require();
         RequireReasonIfBackdated(effectiveAtUtc, reason);
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        // A sheet opened at Medium and applied as High after a colleague raised the case to Critical would lower it
+        // (and skip HR-11's reason check); refuse instead.
+        if (expectedSeverity is { } seen && seen != c.Severity)
+            throw new StaleEditException(c.Severity.ToString(),
+                $"The severity changed to {c.Severity} since this was opened. Reload and try again.");
         // HR-11: going up is a judgement a later reader will want explained (classification already asks for one).
         if (severity > c.Severity && string.IsNullOrWhiteSpace(reason))
             throw new ArgumentException(SeverityRaiseNeedsReason);
@@ -2913,12 +2945,15 @@ public sealed class CaseService
             var c = await LoadTrackedAsync(db, id, ct);
             var now = _clock.UtcNow;
             var added = new List<CaseEntity>();
+            var defaultTlp = (_reporting?.CurrentValue ?? new Reporting.ReportingOptions()).EffectiveDefaultTlp;
             foreach (var i in batch)
             {
                 var before = c.FindEntity(i.Type, i.Value)?.Disposition;
                 var existed = before is not null;
                 var entity = c.AddEntity(i.Type, i.Value, i.Label, i.Disposition, i.Description, i.Source, _user.UserId, now, promotedReason);
-                if (i.Tlp is { } tlp && (!existed || entity.Tlp is not { } had || had < tlp))
+                // An indicator with no marking of its own goes out at the default (AMBER), so an import's marking only
+                // raises that: a CLEAR import of an unmarked indicator used to lower it to CLEAR in the feeds and exports.
+                if (i.Tlp is { } tlp && (!existed || (entity.Tlp ?? defaultTlp) < tlp))
                     c.SetEntityTlp(entity.Id, tlp, _user.UserId, now);
                 results.Add(new EntityAddResult(entity.Id, existed, entity.Disposition, entity.Label,
                     before is { } was && was != entity.Disposition));
@@ -4115,14 +4150,50 @@ public sealed class CaseService
     }
 
     /// <summary>
+    /// BUG-129's class, for moves: moving a file writes each case's number into the other's records (the withdrawal reason
+    /// and "MovedOut" custody left here name the case it went to; the copy's "MovedIn" custody names this one), both with
+    /// the reason. When either case is restricted and the other's audience is wider or different, what would be exposed,
+    /// so the move form can warn and ask for a tick; null when nothing would (or either case isn't visible).
+    /// </summary>
+    public async Task<string?> MoveExposureAsync(Guid caseId, string toCaseNumber, CancellationToken ct = default)
+    {
+        using var db = _factory.CreateDbContext();
+        var number = (toCaseNumber ?? "").Trim();
+        var to = await Scoped(db.Cases.AsNoTracking()).Where(c => c.CaseNumber == number).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+        return to is { } toId && toId != caseId ? await MoveExposureCoreAsync(db, caseId, toId, ct) : null;
+    }
+
+    private async Task<string?> MoveExposureCoreAsync(IAppDbContext db, Guid fromId, Guid toId, CancellationToken ct)
+    {
+        var cases = await Scoped(db.Cases.AsNoTracking()).Where(c => c.Id == fromId || c.Id == toId)
+            .Select(c => new { c.Id, c.CaseNumber, c.IsRestricted, c.IncidentCommander, Team = c.Assignments.Select(a => a.UserId).ToList() })
+            .ToListAsync(ct);
+        if (cases.FirstOrDefault(c => c.Id == fromId) is not { } from || cases.FirstOrDefault(c => c.Id == toId) is not { } to) return null;
+        // Exposure's "duplicate" is this case (its number goes in the copy's custody on the other), its "kept" case the
+        // one the file goes to (its number goes in this file's withdrawal and custody here).
+        if (Exposure(from.IsRestricted, from.IncidentCommander, from.Team, to.IsRestricted, to.IncidentCommander, to.Team, 0) is not { } e)
+            return null;
+        var said = new List<string>();
+        if (e.DuplicateExposed)
+            said.Add($"This case is restricted, and not everyone who can see {to.CaseNumber} can see it. They'll all see this case's " +
+                     "number and the reason in the moved file's chain of custody there.");
+        if (e.KeptNumberExposed)
+            said.Add($"{to.CaseNumber} is restricted, and not everyone who can see this case can see it. They'll all see its number " +
+                     "and the reason in this file's withdrawal and chain of custody here.");
+        return string.Join(" ", said);
+    }
+
+    /// <summary>
     /// For a file filed on the wrong case: copies its bytes to the case it belongs on (checked against its SHA-256), records
     /// it there with its description, collection details and a "MovedIn" custody event naming where it came from and who
     /// first uploaded it, and withdraws it here with the reason and a "MovedOut" event. One save; the copy is discarded if it
     /// fails. Needs need-to-know on both cases; refused as a withdrawal is (a notice or a screenshot names it), across
     /// exercise and live cases, and when the other case holds the file already.
     /// </summary>
+    /// <param name="acknowledgeExposure">The caller confirmed what <see cref="MoveExposureAsync"/> said would be seen by
+    /// people who can't see the restricted case.</param>
     public async Task<Guid> MoveEvidenceAsync(Guid caseId, Guid evidenceId, string toCaseNumber, string reason, string? expectedStamp = null,
-        CancellationToken ct = default)
+        bool acknowledgeExposure = false, CancellationToken ct = default)
     {
         Require();
         if (_evidenceStore is null) throw new InvalidOperationException("Evidence can't be moved on this server.");
@@ -4137,6 +4208,8 @@ public sealed class CaseService
         if (to.Id == from.Id) throw new ArgumentException("That's this case. Choose the case the file belongs on.");
         if (to.IsExercise != from.IsExercise)
             throw new InvalidOperationException("An exercise case and a live case don't share evidence. Upload it to the other case if it belongs there.");
+        if (!acknowledgeExposure && await MoveExposureCoreAsync(db, from.Id, to.Id, ct) is { } exposed)
+            throw new InvalidOperationException(exposed + " Confirm it to move the file.");
         var ev = await db.Evidence.Include(e => e.CustodyEvents).FirstOrDefaultAsync(e => e.Id == evidenceId && e.CaseId == caseId, ct)
                  ?? throw new InvalidOperationException("That evidence isn't on this case.");
         if (expectedStamp is not null && !string.Equals(ev.RowHash ?? "", expectedStamp, StringComparison.Ordinal))
@@ -4226,20 +4299,27 @@ public sealed class CaseService
 
     /// <summary>
     /// The withdrawn files across every case, for the administrator's pane: when each can be reinstated until, or that it
-    /// can be purged. Administer only; purged files aren't listed.
+    /// can be purged. Administer only; purged files aren't listed. Files on restricted cases the administrator isn't
+    /// cleared for are only counted (<see cref="Evidence.WithdrawnEvidenceList.NotClearedCount"/>).
     /// </summary>
-    public async Task<IReadOnlyList<Evidence.WithdrawnEvidenceRow>> ListWithdrawnEvidenceAsync(CancellationToken ct = default)
+    public async Task<Evidence.WithdrawnEvidenceList> ListWithdrawnEvidenceAsync(CancellationToken ct = default)
     {
         if (!_user.Has(Permission.Administer)) throw new ForbiddenException(Permission.Administer, nameof(ListWithdrawnEvidenceAsync));
         using var db = _factory.CreateDbContext();
-        var files = await db.Evidence.AsNoTracking().Include(e => e.CustodyEvents)
+        var all = await db.Evidence.AsNoTracking().Include(e => e.CustodyEvents)
             .Where(e => e.WithdrawnAtUtc != null && e.PurgedAtUtc == null).ToListAsync(ct);
-        var caseIds = files.Select(f => f.CaseId).Distinct().ToList();
-        var cases = await db.Cases.AsNoTracking().IgnoreQueryFilters().Where(c => caseIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.CaseNumber, c.LegalHold }).ToDictionaryAsync(c => c.Id, ct);
+        var caseIds = all.Select(f => f.CaseId).Distinct().ToList();
+        // BUG-707 rule: Administer alone doesn't clear anyone for restricted matters, so their files' names, hashes and
+        // reasons are listed only through the administrator's own need-to-know; the rest are counted.
+        var cleared = db.Cases.IgnoreQueryFilters().ForUser(_user).Select(c => c.Id);
+        var found = await db.Cases.AsNoTracking().IgnoreQueryFilters().Where(c => caseIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.CaseNumber, c.LegalHold, Cleared = cleared.Contains(c.Id) }).ToListAsync(ct);
+        var cases = found.Where(c => c.Cleared).ToDictionary(c => c.Id);
+        var notCleared = found.Where(c => !c.Cleared).Select(c => c.Id).ToHashSet();
+        var files = all.Where(f => !notCleared.Contains(f.CaseId)).ToList();
         var window = Evidence.EvidenceWithdrawal.WindowDays(_evidenceLimits?.CurrentValue ?? new());
         var now = _clock.UtcNow;
-        return files.Select(e =>
+        var rows = files.Select(e =>
             {
                 var c = cases.GetValueOrDefault(e.CaseId);
                 return new Evidence.WithdrawnEvidenceRow(e.Id, e.CaseId, c?.CaseNumber ?? "(case not found)", c?.LegalHold ?? false,
@@ -4248,6 +4328,7 @@ public sealed class CaseService
                     Evidence.EvidenceWithdrawal.Purgeable(e, window, now) && !(c?.LegalHold ?? false));
             })
             .OrderBy(r => r.Purgeable ? 0 : 1).ThenBy(r => r.WithdrawnAtUtc).ToList();
+        return new Evidence.WithdrawnEvidenceList(rows, all.Count - files.Count);
     }
 
     /// <summary>

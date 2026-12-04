@@ -134,7 +134,15 @@ public static class PastedJson
             : ("escape", "Escaped", "Fix the escaping");
         var counted = List(Changes.Where(k => counts.ContainsKey(k.Kind)).Select(k => Plural.Of(counts[k.Kind], k.One, k.Many)).ToList());
         var offer = $"CaseBook can {verb} {(changes.Count == 1 ? "it" : $"all {counted}")} for you.";
-        var lines = changes.Select(c => LineOf(pasted, start + c.At)).Distinct().ToList();
+        // The changes are in order, so their lines are counted in one pass, not each from the start (which was quadratic).
+        List<int> lines = [];
+        var (line, from) = (LineOf(pasted, start), start);
+        foreach (var c in changes)
+        {
+            line += pasted.AsSpan(from, start + c.At - from).Count('\n');
+            from = start + c.At;
+            if (lines.Count == 0 || lines[^1] != line) lines.Add(line);
+        }
         var note = $"{done} {counted}, on {(lines.Count == 1 ? "line" : "lines")} {string.Join(", ", lines)}. Check the preview before you apply it.";
         return Invalid(pasted, start + first.At, 1, $"{Why(first.Kind)}. {offer}") with
         {
@@ -242,6 +250,9 @@ public static class PastedJson
         var inString = false;
         var curlyOpened = false;
         var literalBackslashes = false;
+        // Where the last look ahead that found no backslash starting no escape stopped: an escape before it needs no new
+        // look, so a text of many escapes is scanned once rather than once per escape (which was quadratic).
+        var clearTo = -1;
         for (var i = 0; i < json.Length; i++)
         {
             var c = json[i];
@@ -252,6 +263,7 @@ public static class PastedJson
                     inString = true;
                     curlyOpened = c != '"';
                     literalBackslashes = false;
+                    clearTo = -1;
                     sb.Append('"');
                     if (curlyOpened) changes.Add((i, Change.Curly));
                     continue;
@@ -265,7 +277,7 @@ public static class PastedJson
                     var n = i + 1 < json.Length ? json[i + 1] : '\0';
                     // A quote mark or backslash escaped is kept whatever the text; another escape only in a text that has no
                     // backslash starting no escape.
-                    if (n is '"' or '\\' || (IsEscape(json, i) && !literalBackslashes && !StartsNoEscapeAhead(json, i + 2)))
+                    if (n is '"' or '\\' || (IsEscape(json, i) && !literalBackslashes && (i + 2 <= clearTo || !StartsNoEscapeAhead(json, i + 2, out clearTo))))
                     {
                         sb.Append(c).Append(n); i++;
                     }
@@ -315,15 +327,18 @@ public static class PastedJson
 
     private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
 
-    // Whether, later in the same text (up to a quote mark that isn't escaped, or a line's end), a backslash starts no escape.
-    private static bool StartsNoEscapeAhead(string json, int i)
+    // Whether, later in the same text (up to a quote mark that isn't escaped, or a line's end), a backslash starts no escape;
+    // when none does, stop is where the look ended.
+    private static bool StartsNoEscapeAhead(string json, int i, out int stop)
     {
+        stop = -1;
         for (; i < json.Length && json[i] is not ('"' or '\n'); i++)
         {
             if (json[i] != '\\') continue;
             if (!IsEscape(json, i)) return true;
             i++;
         }
+        stop = i;
         return false;
     }
 

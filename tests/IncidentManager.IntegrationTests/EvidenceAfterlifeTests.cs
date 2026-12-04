@@ -143,6 +143,38 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         await ChainIsValidAsync(db);
     }
 
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task Moving_a_file_between_a_restricted_case_and_an_open_one_is_refused_until_the_exposure_is_confirmed(string provider /* BUG-129's class, for moves */)
+    {
+        using var db = Open(provider);
+        var open = await OpenCaseAsync(db, "Open");
+        var restricted = await OpenCaseAsync(db, "Restricted");
+        await using (var ctx = db.NewContext())
+            await ctx.Cases.Where(c => c.Id == restricted).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsRestricted, true));
+        var openNumber = await RowCaseNumberAsync(db, open);
+        var restrictedNumber = await RowCaseNumberAsync(db, restricted);
+        var toRestricted = await UploadAsync(db, open, "belongs-on-r.eml", "Subject: r");
+        var toOpen = await UploadAsync(db, restricted, "belongs-on-n.eml", "Subject: n");
+
+        // Open -> restricted: the withdrawal and MovedOut left on the open case would name the restricted case.
+        (await Cases(db).MoveExposureAsync(open, restrictedNumber)).Should().Contain("restricted");
+        var unconfirmed = () => Cases(db).MoveEvidenceAsync(open, toRestricted, restrictedNumber, "Belongs on the restricted case");
+        await unconfirmed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*restricted*Confirm*");
+        (await RowAsync(db, toRestricted)).IsWithdrawn.Should().BeFalse("nothing was written");
+
+        // Restricted -> open: the MovedIn on the open case's copy would name the restricted case.
+        (await Cases(db).MoveExposureAsync(restricted, openNumber)).Should().Contain("restricted");
+        var back = () => Cases(db).MoveEvidenceAsync(restricted, toOpen, openNumber, "Belongs on the open case");
+        await back.Should().ThrowAsync<InvalidOperationException>().WithMessage("*restricted*Confirm*");
+        (await RowAsync(db, toOpen)).IsWithdrawn.Should().BeFalse("nothing was written");
+
+        await Cases(db).MoveEvidenceAsync(open, toRestricted, restrictedNumber, "Belongs on the restricted case", acknowledgeExposure: true);
+        (await RowAsync(db, toRestricted)).WithdrawnReason.Should().Contain(restrictedNumber, "the analyst confirmed it");
+        await Cases(db).MoveEvidenceAsync(restricted, toOpen, openNumber, "Belongs on the open case", acknowledgeExposure: true);
+        (await RowAsync(db, toOpen)).IsWithdrawn.Should().BeTrue();
+    }
+
     private static async Task<string> RowCaseNumberAsync(TestDatabase db, Guid caseId)
     {
         await using var ctx = db.NewContext();
@@ -168,7 +200,7 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         await analyst.Should().ThrowAsync<ForbiddenException>();
 
         _clock.UtcNow = Start.AddDays(31);
-        var listed = await Cases(db).ListWithdrawnEvidenceAsync();
+        var listed = (await Cases(db).ListWithdrawnEvidenceAsync()).Rows;
         listed.Should().ContainSingle(r => r.EvidenceId == ev).Which.Purgeable.Should().BeTrue();
 
         await Cases(db).PurgeEvidenceAsync(caseId, ev, "Personal data; Legal asked for it to be deleted");
@@ -179,7 +211,7 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         row.CustodyEvents.Select(c => c.Action).Should().Contain("Purged");
         var download = () => Evidence(db).OpenAsync(ev);
         (await download.Should().ThrowAsync<IncidentManager.Application.Common.NotFoundException>()).Which.Message.Should().Contain("purged");
-        (await Cases(db).ListWithdrawnEvidenceAsync()).Should().NotContain(r => r.EvidenceId == ev);
+        (await Cases(db).ListWithdrawnEvidenceAsync()).Rows.Should().NotContain(r => r.EvidenceId == ev);
         (await Evidence(db).StorageUseAsync()).UsedBytes.Should().Be(0, "a purged file takes no space");
         var reinstate = () => Cases(db).ReinstateEvidenceAsync(caseId, ev, "Back");
         await reinstate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*purged*");
@@ -198,9 +230,35 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         await Cases(db).SetLegalHoldAsync(caseId, true, "Litigation");
         _clock.UtcNow = Start.AddDays(31);
 
-        (await Cases(db).ListWithdrawnEvidenceAsync()).Single(r => r.EvidenceId == ev).Purgeable.Should().BeFalse();
+        (await Cases(db).ListWithdrawnEvidenceAsync()).Rows.Single(r => r.EvidenceId == ev).Purgeable.Should().BeFalse();
         var purge = () => Cases(db).PurgeEvidenceAsync(caseId, ev, "Please");
         await purge.Should().ThrowAsync<InvalidOperationException>().WithMessage("*legal hold*");
         File.Exists(Path.Combine(_dir, "store", (await RowAsync(db, ev)).StoragePath)).Should().BeTrue();
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task An_administrator_not_cleared_for_restricted_cases_sees_only_a_count_of_their_withdrawn_files(string provider)
+    {
+        // A custom role with Administer but not ViewRestricted: the withdrawn-evidence pane lists a restricted case's
+        // files only to someone cleared for it, and counts the rest (as the access review does, BUG-707).
+        using var db = Open(provider);
+        var open = await OpenCaseAsync(db, "Open matter");
+        var hr = await OpenCaseAsync(db, "HR matter");
+        var plain = await UploadAsync(db, open, "wrong.txt", "oops");
+        var secret = await UploadAsync(db, hr, "CEO_termination_letter.pdf", "confidential");
+        await Cases(db).WithdrawEvidenceAsync(open, plain, "Wrong case");
+        await Cases(db).WithdrawEvidenceAsync(hr, secret, "Personal data uploaded by mistake");
+        await Cases(db).SetRestrictedAsync(hr, true, "HR matter");
+        var itAdmin = new TestCurrentUser { UserId = "it-admin", PermissionSet = [Permission.Administer, Permission.ViewCases] };
+
+        var seen = await Cases(db, itAdmin).ListWithdrawnEvidenceAsync();
+        seen.Rows.Should().ContainSingle().Which.EvidenceId.Should().Be(plain);
+        seen.Rows.Should().NotContain(r => r.FileName == "CEO_termination_letter.pdf" || r.CaseId == hr);
+        seen.NotClearedCount.Should().Be(1);
+
+        var cleared = await Cases(db).ListWithdrawnEvidenceAsync();
+        cleared.Rows.Select(r => r.EvidenceId).Should().BeEquivalentTo([plain, secret]);
+        cleared.NotClearedCount.Should().Be(0);
     }
 }

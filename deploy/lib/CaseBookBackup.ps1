@@ -72,6 +72,15 @@ function Get-CaseBookBackupFolders {
         @{ Label = 'retired-seal-keys'; Key = 'Integrity:RetiredPublicKeysPath'; Path = (Get-CaseBookPath $Site 'Integrity:RetiredPublicKeysPath') })) {
         if ($k.Path -and -not $k.Path.StartsWith($keys, [StringComparison]::OrdinalIgnoreCase)) { $list += [pscustomobject]$k }
     }
+    # Single key files (File = $true: Backup-CaseBook.ps1 copies the file, into files\<Label>). The upgrade moves the
+    # chain key to <DataRoot>\keys while SigningKeyPath stays in the site folder (certificate-store or CyberArk seal key),
+    # and the set used to leave it out: after a rebuild every HMAC-keyed audit entry could no longer be checked.
+    $inKeys = $keys.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    foreach ($k in @(
+        @{ Label = 'chain-key';    Key = 'Integrity:ChainKey:WrappedKeyPath';    Path = (Get-CaseBookPath $Site 'Integrity:ChainKey:WrappedKeyPath'); File = $true }
+        @{ Label = 'evidence-key'; Key = 'Storage:Encryption:EnvelopePath';      Path = (Get-CaseBookPath $Site 'Storage:Encryption:EnvelopePath'); File = $true })) {
+        if ($k.Path -and -not $k.Path.StartsWith($inKeys, [StringComparison]::OrdinalIgnoreCase)) { $list += [pscustomobject]$k }
+    }
     return @($list | Where-Object { $_.Path })
 }
 

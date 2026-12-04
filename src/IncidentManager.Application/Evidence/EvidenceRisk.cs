@@ -78,6 +78,11 @@ public static class EvidenceRisk
     public static string? Sentence(string? fileName, string? contentType, ReadOnlySpan<byte> header = default) =>
         Reason(fileName, contentType, header) is { } r ? char.ToUpperInvariant(r[0]) + r[1..] + "." : null;
 
+    /// <summary>The confirmation before a file that can run is downloaded plain (the Evidence tab and the side panel).</summary>
+    public static string PlainFileWarning(string? fileName, string? contentType) =>
+        $"{Sentence(fileName, contentType) ?? "It can run on your computer."} Opened on your computer it could start, and your " +
+        $"antivirus may delete it on arrival. “Download safely” gives it inside a zip with the password “{ZipPassword}” instead.";
+
     private static readonly byte[] OleMagic = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
     /// <summary>Whether the zip is the main download for this file under <paramref name="mode"/>.</summary>
