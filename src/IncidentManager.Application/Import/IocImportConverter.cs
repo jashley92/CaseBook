@@ -22,6 +22,10 @@ public sealed record IocImportConversion(ImportSourceFormat Format, CaseImportDo
     IReadOnlyList<string> Notes)
 {
     public bool Ok => Document is not null;
+
+    /// <summary>CAP-41: for a document that isn't valid JSON (or doesn't fit the format), where in the text as pasted and
+    /// why, with a repair when one is certain. <see cref="Error"/> is its message.</summary>
+    public PastedJsonFault? Fault { get; init; }
 }
 
 /// <summary>
@@ -37,12 +41,6 @@ public static partial class IocImportConverter
     /// <summary>Hard cap on indicators from one file — a partner share, not a feed.</summary>
     public const int MaxIndicators = 2000;
 
-    /// <summary>Says where the parser gave up, so a truncated or hand-edited document can be fixed rather than guessed at.</summary>
-    internal static string InvalidJson(JsonException ex) =>
-        ex.LineNumber is { } line
-            ? $"This isn't valid JSON. The problem is around line {line + 1}, character {(ex.BytePositionInLine ?? 0) + 1}. A document cut short or with text around it is the usual cause."
-            : "This isn't valid JSON. Check the document and try again.";
-
     /// <summary>Sniffs the text and converts it. A CaseBook case-import document is returned as-is (via <see cref="CaseImportService.Parse"/>).</summary>
     /// <param name="nowUtc">BUG-169: to tell an expired indicator (<c>valid_until</c> passed); the current time when omitted.</param>
     /// <param name="unzonedIn">BUG-636: the zone of a case-import document's times written without an offset, unless the
@@ -54,11 +52,14 @@ public static partial class IocImportConverter
             return new(ImportSourceFormat.CaseImport, null, "Paste or upload a document first.", []);
 
         var trimmed = text.TrimStart('﻿', ' ', '\t', '\r', '\n');
-        if (trimmed.StartsWith('{'))
+        // CAP-41: an AI tool's answer may come in a code fence or after a line of chat, so the object is read where it is,
+        // and a fault is placed in the text as pasted. A JSON list is left to BUG-274's check below.
+        var (start, end) = trimmed.StartsWith('[') ? (-1, -1) : PastedJson.Find(text);
+        if (start >= 0)
         {
             JsonDocument json;
-            try { json = JsonDocument.Parse(trimmed, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
-            catch (JsonException ex) { return new(ImportSourceFormat.CaseImport, null, InvalidJson(ex), []); }
+            try { json = JsonDocument.Parse(text.AsMemory(start, end - start), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
+            catch (JsonException ex) { return Failed(PastedJson.Diagnose(text, start, end, ex)); }
 
             using (json)
             {
@@ -66,12 +67,12 @@ public static partial class IocImportConverter
                 if (root.ValueKind == JsonValueKind.Object && Str(root, "type") == "bundle")
                     return FromStix(root, nowUtc ?? DateTimeOffset.UtcNow);
             }
-            var parsed = CaseImportService.Parse(trimmed, unzonedIn);
+            var parsed = CaseImportService.Parse(text, start, end, unzonedIn);
             // BUG-636: say which zone times without one were read in, so a wrong guess is seen before anything is saved.
             IReadOnlyList<string> notes = parsed.Ok && parsed.UnzonedTimes > 0 && parsed.UnzonedZone is { } z
                 ? [$"{parsed.UnzonedTimes} {(parsed.UnzonedTimes == 1 ? "time has" : "times have")} no time zone and {(parsed.UnzonedTimes == 1 ? "was" : "were")} read as {ZoneName(z)}."]
                 : [];
-            return new(ImportSourceFormat.CaseImport, parsed.Document, parsed.Error, notes);
+            return new(ImportSourceFormat.CaseImport, parsed.Document, parsed.Error, notes) { Fault = parsed.Fault };
         }
         // BUG-274: a JSON list (an indicator export from another tool) isn't a CSV; it was read as one, line by line.
         // (Only when it parses as one: a headerless CSV can start with a bracketed IPv6 address.)
@@ -81,6 +82,9 @@ public static partial class IocImportConverter
 
         return FromCsv(trimmed, fileName);
     }
+
+    private static IocImportConversion Failed(PastedJsonFault fault) =>
+        new(ImportSourceFormat.CaseImport, null, fault.Message, []) { Fault = fault };
 
     /// <summary>A zone as people read it: "UTC", or its id (America/New_York).</summary>
     public static string ZoneName(TimeZoneInfo zone) => zone == TimeZoneInfo.Utc || zone.Id is "UTC" or "Etc/UTC" ? "UTC" : zone.Id;

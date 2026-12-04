@@ -91,10 +91,17 @@ public sealed class CaseImportService
     /// <param name="unzonedIn">BUG-636: the zone of times written without an offset when the document doesn't name one
     /// (<c>timeZone</c>). The API leaves it null, so such times are UTC as the schema says; the import page passes the
     /// zone the reviewer picked.</param>
-    public static CaseImportParse Parse(string? json, TimeZoneInfo? unzonedIn = null)
+    public static CaseImportParse Parse(string? json, TimeZoneInfo? unzonedIn = null) =>
+        string.IsNullOrWhiteSpace(json)
+            ? CaseImportParse.Fail("Paste or upload a case-import document first.")
+            : Parse(json, 0, json.Length, unzonedIn);
+
+    /// <summary>CAP-41: <see cref="Parse(string?, TimeZoneInfo?)"/> of the object at <paramref name="start"/> to
+    /// <paramref name="end"/> in a pasted text (after a code fence or a line of chat), with a fault placed in the text as
+    /// pasted.</summary>
+    internal static CaseImportParse Parse(string pasted, int start, int end, TimeZoneInfo? unzonedIn)
     {
-        if (string.IsNullOrWhiteSpace(json))
-            return CaseImportParse.Fail("Paste or upload a case-import document first.");
+        var json = pasted[start..end];
 
         // BUG-636: the document's own zone, read first, wins over the one the caller offers.
         var zone = unzonedIn ?? TimeZoneInfo.Utc;
@@ -120,7 +127,8 @@ public sealed class CaseImportService
         }
         catch (JsonException ex)
         {
-            return CaseImportParse.Fail(IocImportConverter.InvalidJson(ex));
+            var fault = PastedJson.Diagnose(pasted, start, end, ex);
+            return CaseImportParse.Fail(fault.Message) with { Fault = fault };
         }
 
         if (doc is null)

@@ -49,6 +49,9 @@ public static class CaseImportPrompt
         sb.AppendLine();
         sb.AppendLine("OUTPUT RULES");
         sb.AppendLine("- Output ONLY the JSON object — no prose, no explanation, no Markdown code fences.");
+        // CAP-41: a quote mark or line break written raw inside a text is the commonest fault in a pasted answer.
+        sb.AppendLine("- Inside a JSON string, write a double quote as \\\" and a line break as \\n, never as themselves");
+        sb.AppendLine("  (for example \"He said \\\"reset the password\\\".\").");
         sb.AppendLine("- Use only facts present in the source material. Do NOT invent indicators, times, names, or");
         sb.AppendLine("  events. If a field is unknown, omit it.");
         // BUG-636: converting local times to UTC is where an AI slips (daylight saving), so times are kept as stated.

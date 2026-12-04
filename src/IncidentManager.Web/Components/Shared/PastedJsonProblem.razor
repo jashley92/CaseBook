@@ -1,0 +1,40 @@
+@* CAP-41: under a pasted import that isn't valid JSON (PastedJson): why, at which line and character, the line with the
+   trouble marked, and "Show where", which selects it in the paste box (js/text-box.js, imTextValue). When the trouble is
+   something CaseBook can put right with certainty (quote marks, line breaks, tabs or backslashes written raw inside a
+   text, or curly quote marks), a button named for it ("Fix the quotes", "Fix the escaping"...) puts them all right in
+   the box, and the page says what changed. *@
+@using IncidentManager.Application.Import
+
+@if (Fault is { } f)
+{
+    <div class="alert alert-danger small mt-2 mb-0" role="alert">
+        <div>@f.Message</div>
+        <pre class="im-json-excerpt font-monospace mb-1 mt-2" aria-label="@($"Line {f.Line}")"><span class="text-muted">@f.Line: </span>@f.Before<mark class="im-json-mark">@Shown(f.Marked)</mark>@f.After</pre>
+        <div class="d-flex flex-wrap gap-3 align-items-baseline">
+            <button type="button" class="btn btn-link btn-sm p-0" data-im-select="@BoxId" data-im-line="@f.Line" data-im-column="@f.Column" data-im-length="@f.Length" data-im-text="@f.Marked">Show where</button>
+            @if (f.Repair is { } r)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Fix">@r.Label</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>The document's trouble; nothing is shown when null.</summary>
+    [Parameter] public PastedJsonFault? Fault { get; set; }
+
+    /// <summary>The paste box's id, for "Show where".</summary>
+    [Parameter, EditorRequired] public string BoxId { get; set; } = "";
+
+    /// <summary>The fix button: the document put right, with a note of what changed.</summary>
+    [Parameter] public EventCallback<PastedJsonRepair> OnFix { get; set; }
+
+    // A line break, or nothing, marked as something you can see.
+    private static string Shown(string marked) => marked switch { "" => " ", "\n" or "\r" => "↵", "\t" => "⇥", _ => marked };
+
+    internal async Task Fix()
+    {
+        if (Fault?.Repair is { } r) await OnFix.InvokeAsync(r);
+    }
+}
