@@ -118,17 +118,17 @@ public sealed class EvidenceKeyringTests : IDisposable
             Options.Create(new EvidenceStoreOptions { RootPath = Evidence }), Options.Create(new ReportOutputOptions { RootPath = Reports }),
             chain ?? NoChainKeys.Instance, scopes ?? Scopes(), siem: _siem);
 
-    private IServiceScopeFactory Scopes(bool brokenDatabase = false)
+    private IServiceScopeFactory Scopes(bool brokenDatabase = false, Func<bool>? breaks = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IDbContextFactory<AppDbContext>>(new Factory(_database, brokenDatabase));
+        services.AddSingleton<IDbContextFactory<AppDbContext>>(new Factory(_database, breaks ?? (() => brokenDatabase)));
         services.AddSingleton<IAuditWriter>(_audit);
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 
-    private sealed class Factory(TestDatabase db, bool broken) : IDbContextFactory<AppDbContext>
+    private sealed class Factory(TestDatabase db, Func<bool> broken) : IDbContextFactory<AppDbContext>
     {
-        public AppDbContext CreateDbContext() => broken ? throw new InvalidOperationException("The database can't be reached.") : db.NewContext();
+        public AppDbContext CreateDbContext() => broken() ? throw new InvalidOperationException("The database can't be reached.") : db.NewContext();
     }
 
     private sealed class CapturingAudit : IAuditWriter
@@ -542,7 +542,7 @@ public sealed class EvidenceKeyringTests : IDisposable
         log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Critical, "once per change, not every 5-minute check");
     }
 
-    private sealed class ListLogger : ILogger<EvidenceKeyring>
+    private sealed class ListLogger : ILogger<EvidenceKeyring>, ILogger<EvidenceConversion>
     {
         public List<(LogLevel Level, string Message)> Entries { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -831,6 +831,102 @@ public sealed class EvidenceKeyringTests : IDisposable
             flag = (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == row.Id)).StoredEncrypted;
         flag.Should().BeTrue();
         (await ReadAll(await store.OpenReadAsync(stored.StoragePath, flag))).Should().Equal("being downloaded"u8.ToArray());
+    }
+
+    // A plain file and its row, for the refused-swap tests.
+    private async Task<(IncidentManager.Domain.Entities.Evidence Row, string Path)> PlainFileAsync(string body)
+    {
+        await using (var ctx = _database.NewContext()) await DevDataSeeder.SeedAsync(ctx, _clock);
+        Guid caseId;
+        await using (var ctx = _database.NewContext()) caseId = (await ctx.Cases.FirstAsync()).Id;
+        var stored = await new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }))
+            .SaveAsync(caseId, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body)));
+        var row = new IncidentManager.Domain.Entities.Evidence
+        {
+            CaseId = caseId, OriginalFileName = "refused.bin", ContentType = "", SizeBytes = stored.SizeBytes, Sha256 = stored.Sha256,
+            StoragePath = stored.StoragePath, StoredEncrypted = stored.Encrypted, CreatedBy = "seed", CreatedAtUtc = _clock.UtcNow,
+        };
+        await using (var raw = _database.NewContext())
+        {
+            raw.Evidence.Add(row);
+            await raw.SaveChangesAsync();
+        }
+        return (row, stored.StoragePath);
+    }
+
+    private async Task<bool?> StoredEncryptedAsync(Guid id)
+    {
+        await using var ctx = _database.NewContext();
+        return (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == id)).StoredEncrypted;
+    }
+
+    [Fact]
+    public async Task A_refused_swap_whose_row_cant_be_put_back_as_plain_is_logged_and_the_next_run_converts_the_file()
+    {
+        // The database goes away between recording the row as encrypted and the swap being refused: the row can't be put back,
+        // so it says encrypted over the plain file, as a run stopped between the two leaves it. That's logged, the run carries
+        // on, and the next run (which writes nothing to a row already saying encrypted) converts the file under it.
+        var (row, path) = await PlainFileAsync("refused, database gone");
+        var server = Installed("CaseBook evidence server");
+        using var recovery = NewCertificate("r");
+        var ring = Ring(On(server, RecoveryCer(recovery)));
+        await ring.LoadAsync();
+        var (refuse, broken) = (true, false);
+        var log = new ListLogger();
+        var status = new EvidenceConversionStatus();
+        var conversion = new EvidenceConversion(Scopes(breaks: () => broken), ring,
+            Options.Create(new EvidenceStoreOptions { RootPath = Evidence }), Options.Create(new ReportOutputOptions { RootPath = Reports }),
+            new IncidentManager.Application.Integrity.EvidenceFileGate(), status, log)
+        {
+            SwapIn = (temp, target) =>
+            {
+                if (!refuse) { File.Move(temp, target, overwrite: true); return; }
+                broken = true;
+                throw new IOException("The swap was refused.");
+            },
+        };
+
+        (await conversion.RunAsync(100)).Should().Be(0);
+        status.Busy.Should().Be(1);
+        log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning).Which.Message.Should().Contain("couldn't be recorded as plain again");
+        broken = false;
+        (await StoredEncryptedAsync(row.Id)).Should().BeTrue("it couldn't be put back");
+        Cbe1.IsCbe1(await File.ReadAllBytesAsync(Path.Combine(Evidence, path))).Should().BeFalse("the swap was refused");
+
+        refuse = false;
+        (await conversion.RunAsync(100)).Should().Be(1, "a row saying encrypted over a plain file is converted by the next run");
+        (await StoredEncryptedAsync(row.Id)).Should().BeTrue();
+        var store = new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }), ring);
+        Cbe1.IsCbe1(await File.ReadAllBytesAsync(Path.Combine(Evidence, path))).Should().BeTrue();
+        (await ReadAll(await store.OpenReadAsync(path, true))).Should().Equal("refused, database gone"u8.ToArray());
+    }
+
+    [Fact]
+    public async Task A_refused_swap_whose_row_is_gone_by_then_is_logged_and_leaves_the_plain_file()
+    {
+        var (row, path) = await PlainFileAsync("refused, row gone");
+        var server = Installed("CaseBook evidence server");
+        using var recovery = NewCertificate("r");
+        var ring = Ring(On(server, RecoveryCer(recovery)));
+        await ring.LoadAsync();
+        var log = new ListLogger();
+        var status = new EvidenceConversionStatus();
+        var conversion = new EvidenceConversion(Scopes(), ring, Options.Create(new EvidenceStoreOptions { RootPath = Evidence }),
+            Options.Create(new ReportOutputOptions { RootPath = Reports }), new IncidentManager.Application.Integrity.EvidenceFileGate(), status, log)
+        {
+            SwapIn = (_, _) =>
+            {
+                using (var ctx = _database.NewContext())
+                    ctx.Evidence.IgnoreQueryFilters().Where(e => e.Id == row.Id).ExecuteDelete();
+                throw new IOException("The swap was refused.");
+            },
+        };
+
+        (await conversion.RunAsync(100)).Should().Be(0);
+        status.Busy.Should().Be(1);
+        log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning).Which.Message.Should().Contain("couldn't be recorded as plain again");
+        (await File.ReadAllTextAsync(Path.Combine(Evidence, path))).Should().Be("refused, row gone", "the plain file is untouched");
+        File.Exists(Path.Combine(Evidence, path) + ".cbe1").Should().BeFalse("the encrypted copy is cleaned up");
     }
 
     [Fact]
