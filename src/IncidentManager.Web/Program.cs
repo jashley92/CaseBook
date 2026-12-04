@@ -912,8 +912,8 @@ app.MapGet("/export/legal-register.csv", async (
 {
     var rows = await register.BuildAsync(ct);
     // The organization's labels, as the register page shows them, not the enum names.
-    var labels = new IncidentManager.Application.Cases.MilestoneLabels(c => IncidentManager.Web.Components.Shared.Ui.Label(c),
-        severityLabels.For, p => IncidentManager.Web.Components.Shared.Ui.Label(p), m => IncidentManager.Web.Components.Shared.Ui.Label(m));
+    var labels = new IncidentManager.Application.Cases.MilestoneLabels(IncidentManager.Web.Components.Shared.Ui.Label,
+        severityLabels.For, IncidentManager.Web.Components.Shared.Ui.Label, IncidentManager.Web.Components.Shared.Ui.Label);
     var csv = IncidentManager.Application.Compliance.LegalRegisterService.ToCsv(rows, clock.UtcNow, labels);
     var fileName = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"legal-obligations-register-{clock.UtcNow.UtcDateTime:yyyyMMdd-HHmm}.csv");
     await access.RecordArtifactAsync(IncidentManager.Domain.Enums.AccessType.Export, null, fileName, null, ct);

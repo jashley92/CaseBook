@@ -1055,7 +1055,7 @@ else if (_pending.Count > 0)
     // is still reviewed first.
     internal async Task FixPasted(PastedJsonRepair repair)
     {
-        if (_readingBox || _reviewingPendingId is not null) return;
+        if (_reviewingPendingId is not null) return;
         // The repair is of the text read at the last Preview, and the box isn't bound: if it has been edited since, putting
         // the repair in would lose the edits, so what it holds now is read instead (with a fix of its own if it needs one).
         // Reading it also supersedes a file or paste still being read (BUG-601). A box shows CRLF line ends as LF.

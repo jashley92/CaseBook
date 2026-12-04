@@ -122,8 +122,10 @@
     // changes on a round trip to the browser): the table follows the address when it changes.
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
-        if (!Addressed || AddressPage() == _page) return;
-        _page = AddressPage();
+        if (!Addressed) return;
+        var page = AddressPage();
+        if (page == _page) return;
+        _page = page;
         _ = InvokeAsync(StateHasChanged);
     }
 
