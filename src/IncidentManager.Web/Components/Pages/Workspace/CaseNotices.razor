@@ -66,9 +66,15 @@
     {
         try
         {
-            await Cases.ApproveLegalHoldReleaseAsync(Case.Id);
+            // The request as this banner shows it: one replaced or withdrawn since is refused, not approved unseen.
+            await Cases.ApproveLegalHoldReleaseAsync(Case.Id, Case.LegalHoldReleaseConcurrencyStamp());
             await OnChanged.InvokeAsync();
             Toasts.Success("Legal hold released");
+        }
+        catch (StaleEditException ex)
+        {
+            Toasts.Error(ex.Message);
+            await OnChanged.InvokeAsync();   // show the request as it now stands
         }
         catch (Exception ex) when (ex is InvalidOperationException or ForbiddenException) { Toasts.Error(ex.Message); }
     }
