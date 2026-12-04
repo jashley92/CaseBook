@@ -217,9 +217,11 @@ Scripts are plain files in `wwwroot/js` (the content-security policy forbids inl
 | `entity-graph.js` | vis-network relationship graph; reports dragged positions | Entities tab |
 | `keymap.js` | The one keyboard dispatcher (RD-24): the user's keymap from `Application/Preferences/Keymap.cs` (`imKeymap.configure`), global commands to `CommandPalette`, case commands to `CaseWorkspace` (`registerCase`). Single keys never fire while typing and can all be switched off; `Ctrl+K`, `Esc` and `Ctrl+Enter` are fixed | `CommandPalette`, `CaseWorkspace` |
 | `modal-a11y.js` | Focus trap and focus return for dialogs; `toStart` scrolls the ATT&CK matrix back to its left edge when its columns change | Workspace and admin dialogs, ATT&CK matrix picker |
+| `popout.js` | BUG-726: closes an open popout on Escape anywhere (that Escape is the popout's alone, and focus goes back to its button), a press outside it, or Tab out of it (`Popout` in .NET) | Account menu, Recent activity, the Record's View menu, a case's More on a phone |
 | `paste-drop.js` | Paste a screenshot, drag and drop files | Evidence and timeline tabs |
 | `idle-timeout.js` | Inactivity detection for the idle lock | `IdleGuard` |
 | `motion.js` | Smooth scroll, sticky header, reveal the active tab | Workspace |
+| `guide.js` | CAP-44: places a "Show me around" step's card beside its control and rings it, following the control as the page scrolls, resizes or redraws; Escape closes the guide from anywhere and focus goes back to its button. The guides are data in `Components/Shared/PageGuides.cs`, and `PageGuideMarkupTests` checks every step's target is in its page's markup | `ShowMeAround` (`PageHeader`'s `Guide`, the case header) |
 | `activity.js` | Per-browser "last seen" for the bell | `NotificationBell` |
 | `docx-view.js` | Renders a filled Word template in the browser (docx-preview) | Report preview |
 | `brand.js` | Applies a brand-color change live | Admin branding |

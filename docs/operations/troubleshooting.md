@@ -149,6 +149,17 @@ the installer set a blank password. Set the identity's password in IIS Manager (
   headers. Open tabs keep their transport until they reload. `Upgrade-CaseBook.ps1` warns about the first two, and
   changes neither.
 
+### Pages are slow, but the connection is WebSockets (CAP-45)
+
+- **Where to look:** **Administration → Diagnostics → How fast it's been** lists requests by route, events on open
+  pages by page, and database commands, each with a count, median, 95th percentile and slowest since start-up, and the
+  slowest recent ones. The log has a Warning for each over its threshold: **5902** a database command (its text, never
+  its values), **5903** a request (its route), **5904** a page event (its path, ids as `{id}`).
+- **Reading it:** slow database commands under a slow page point at the database (an index, statistics, a busy
+  server); a slow page with quick commands at the app server (CPU, memory, the thread pool). The thresholds are
+  `Diagnostics:SlowSqlMs` and `Diagnostics:SlowPageMs` under **Administration → Performance logging**
+  ([configuration.md §3.18](configuration.md#318-performance-logging)). A restart clears the figures.
+
 ## Database
 
 ### Migration failures

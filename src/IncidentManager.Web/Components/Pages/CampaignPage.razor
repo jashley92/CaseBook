@@ -61,39 +61,39 @@
                     <span><span class="bi bi-diagram-3" aria-hidden="true"></span> Posture</span>
                 </div>
                 <div class="campaign-stats">
-                    <div class="stat">
+                    <div>
                         <div class="stat-label">Cases</div>
                         <div class="stat-value">@_rollup.MemberCount <span class="text-muted small">(@_rollup.OpenCount open)</span></div>
                     </div>
-                    <div class="stat">
+                    <div>
                         <div class="stat-label">Highest severity</div>
                         <div class="stat-value">
                             @if (_rollup.HighestSeverity is { } sev) { <span class="text-nowrap"><SeverityMark Value="sev" /></span> }
                             else { <span class="text-muted">—</span> }
                         </div>
                     </div>
-                    <div class="stat">
+                    <div>
                         <div class="stat-label">Highest classification</div>
                         <div class="stat-value"><span class="text-nowrap"><RungMark Value="_rollup.HighestClassification" /></span></div>
                     </div>
-                    <div class="stat">
+                    <div>
                         <div class="stat-label">First detected</div>
                         <div class="stat-value small">@TimeDisp.Long(_rollup.EarliestDetectedAtUtc)</div>
                     </div>
-                    <div class="stat">
+                    <div>
                         <div class="stat-label">Latest activity</div>
                         <div class="stat-value small">@TimeDisp.Long(_rollup.LatestActivityUtc)</div>
                     </div>
                     @if (_rollup.TotalAffectedIndividuals is { } affected)
                     {
-                        <div class="stat">
+                        <div>
                             <div class="stat-label">Affected individuals</div>
                             <div class="stat-value">@affected.ToString("N0")</div>
                         </div>
                     }
                     @if (_rollup.AffectedStates.Count > 0)
                     {
-                        <div class="stat">
+                        <div>
                             <div class="stat-label">Affected jurisdictions</div>
                             <div class="stat-value small">@string.Join(", ", _rollup.AffectedStates)</div>
                         </div>
@@ -116,7 +116,7 @@
                         {
                             <tr>
                                 <td><span class="im-casenum">@m.CaseNumber</span>
-                                    @if (m.IsRestricted) { <span class="bi bi-lock-fill text-muted ms-1" title="Restricted" aria-label="Restricted"></span> }
+                                    @if (m.IsRestricted) { <span class="bi bi-lock-fill text-muted ms-1" title="Restricted" role="img" aria-label="Restricted"></span> }
                                 </td>
                                 <td><span class="im-clamp-2" title="@m.Title">@m.Title</span></td>
                                 <td><span class="text-nowrap"><RungMark Value="m.Classification" /></span></td>

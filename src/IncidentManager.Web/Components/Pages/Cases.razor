@@ -25,7 +25,7 @@
 
 <PageTitle>Cases</PageTitle>
 
-<PageHeader Title="Cases">
+<PageHeader Title="Cases" Guide="case-list">
     <Actions>
         <div class="im-seg" role="group" aria-label="Case scope">
             <button type="button" class="btn @(_onlyMine ? "active" : "")"
@@ -33,7 +33,7 @@
             <button type="button" class="btn @(!_onlyMine ? "active" : "")"
                     @onclick="() => SetScope(false)" aria-pressed="@Ui.Aria(!_onlyMine)" title="All cases you can see">All</button>
         </div>
-        <button type="button" class="btn btn-sm btn-outline-secondary" aria-expanded="@Ui.Aria(_viewsOpen || _savingView)"
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-guide="cases-views" aria-expanded="@Ui.Aria(_viewsOpen || _savingView)"
                 @onclick="() => _viewsOpen = !_viewsOpen" title="Saved and shared views of this list">
             <span class="bi bi-bookmark-star" aria-hidden="true"></span>
             @(ActiveViewName is { } av ? av : "Views")
@@ -42,8 +42,9 @@
         @* CAP-17: every case the list's filters match (not just this page), with its lifecycle times. UX-59: Exports is the home for the standing exports; a screen offers only "Export these", what its filters hold. *@
         <a class="btn btn-sm btn-outline-secondary" href="@_exportHref" download
            title="Every case these filters match, not only this page, as CSV with detected, contained, resolved, closed and reported times"
-           aria-label="Export the cases these filters match as CSV">
+           aria-label="@($"Export {(_page is { } total ? $"these {total.Total}" : "these")}: the cases these filters match, as CSV")">
             <span class="bi bi-download" aria-hidden="true"></span> Export @(_page is { } shown ? $"these {shown.Total}" : "these")
+
         </a>
         <AuthorizeView Policy="@Policies.EditCases">
             <a class="btn btn-sm btn-outline-secondary" href="cases/import"
@@ -425,7 +426,7 @@ else
                         </div>
                         <div class="case-num-sub">
                             <span class="im-casenum" title="@c.CaseNumber">@c.CaseNumber</span>
-                            @if (c.IsRestricted) { <span class="bi bi-lock-fill" title="Restricted" aria-label="Restricted"></span> }
+                            @if (c.IsRestricted) { <span class="bi bi-lock-fill" title="Restricted" role="img" aria-label="Restricted"></span> }
                         </div>
                         @* HR-09: where a search matched, when it isn't the number, title or summary. *@
                         @if (_page.Matches?.GetValueOrDefault(c.Id) is { } matched)

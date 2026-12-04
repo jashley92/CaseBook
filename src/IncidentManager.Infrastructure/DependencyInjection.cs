@@ -135,6 +135,10 @@ public static class DependencyInjection
         services.AddSingleton<IAgendaFeedTokens, Agenda.AgendaFeedTokenService>();
 
         services.AddScoped<AuditChainInterceptor>();
+        // CAP-45: times every command for Diagnostics and logs a slow one (Diagnostics:SlowSqlMs), its text without values.
+        services.AddSingleton<Application.Ops.PerformanceMonitor>();
+        services.Configure<Application.Ops.PerformanceOptions>(config.GetSection("Diagnostics"));
+        services.AddSingleton<SlowCommandInterceptor>();
         services.AddScoped<ICaseNumberGenerator>(sp => new CaseNumberGenerator(sp.GetRequiredService<IAppDbContextFactory>()));   // REV-20
         services.AddScoped<IAuditWriter, Security.AuditWriter>();
 
@@ -170,7 +174,7 @@ public static class DependencyInjection
                 options.AddInterceptors(new Persistence.SqliteWalInterceptor());
             }
 
-            options.AddInterceptors(sp.GetRequiredService<AuditChainInterceptor>());
+            options.AddInterceptors(sp.GetRequiredService<AuditChainInterceptor>(), sp.GetRequiredService<SlowCommandInterceptor>());
         }
 
         services.AddDbContextFactory<AppDbContext>(ConfigureProvider, lifetime: ServiceLifetime.Scoped);

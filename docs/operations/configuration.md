@@ -380,7 +380,18 @@ installer's values. Sensitivity: ⚠ (names AD groups).
 |---|---|---|---|
 | `Search:Mode` | CAP-22 review: how Find and the case-list search match words on SQL Server with Full-Text Search. `Auto` by word from the full-text indexes, fast, but a word joined by `_` or `-` is one word (`backup` doesn't find `svc_backup`); `Substring` anywhere in the text, reading every row ([OPERATIONS.md §9](full-text-search.md#9-full-text-search-on-sql-server-cap-22)). Read by name at each search; anything else is `Auto`. No effect without Full-Text Search. | `Auto` | App |
 
-### 3.18 Design-time only
+### 3.18 Performance logging
+
+| Key | Purpose | Default | Edit |
+|---|---|---|---|
+| `Diagnostics:SlowSqlMs` | CAP-45: a database command that takes longer is logged as a Warning, event id **5902**, with its duration and its text: the parameters' names, never their values, and any quoted literal blanked. Listed under **Diagnostics › How fast it's been**. `0` turns the warning off; every command is still timed. Applies at once. | `1000` | App |
+| `Diagnostics:SlowPageMs` | CAP-45: a request (event id **5903**, by its route template, never the path or query string) or an event on an open page (**5904**, a click or keystroke it handles, by its path with ids as `{id}`) that takes longer is logged as a Warning and listed on Diagnostics. `0` turns the warnings off. Applies at once. | `2000` | App |
+
+The timings behind *How fast it's been* (counts, median, 95th percentile and slowest, by route, page and for database
+commands) are kept in the server's memory since start-up and cleared by a restart; nothing is sent anywhere, and the
+SIEM stream doesn't carry 5902-5904 ([OPERATIONS.md §5](siem.md)).
+
+### 3.19 Design-time only
 
 `IM_MIGRATIONS_PROVIDER=SqlServer` (environment variable) points the `dotnet ef` tooling at the SQL Server
 migrations assembly. The running app never reads it. See [development/recipes.md](../development/recipes.md#add-or-change-a-database-column).

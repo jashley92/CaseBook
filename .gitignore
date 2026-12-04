@@ -44,3 +44,7 @@ CAPABILITY-BACKLOG.md
 casebook.config.psd1
 # Generated production config (written on the target host by Install-CaseBook.ps1).
 appsettings.Production.json
+
+# The accessibility scan's packages and its report (tools/a11y/README.md)
+tools/a11y/node_modules/
+tools/a11y/.report/

@@ -1,8 +1,11 @@
 @* RD-25 (RD-27: extracted from CaseWorkspace): a case on a phone. Now · Record · Next · Things along the bottom, with
    More for Tasks, Briefing and Paper. *@
 
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
 @{ var active = PhoneTab ?? (ActiveView is "Record" or "Things" ? ActiveView : "More"); }
-<nav class="im-phone-casetabs" aria-label="Case">
+<nav class="im-phone-casetabs" aria-label="Case" @ref="_holder">
     @if (_more)
     {
         <div class="im-phone-more" role="menu">
@@ -20,7 +23,7 @@
             <span class="bi @icon" aria-hidden="true"></span><span>@t</span>
         </button>
     }
-    <button type="button" class="@(active == "More" ? "active" : "")" aria-expanded="@Ui.Aria(_more)" @onclick="() => _more = !_more">
+    <button type="button" class="@(active == "More" ? "active" : "")" aria-expanded="@Ui.Aria(_more)" @ref="_moreButton" @onclick="() => _more = !_more">
         <span class="bi bi-three-dots" aria-hidden="true"></span><span>More</span>
     </button>
 </nav>
@@ -39,5 +42,24 @@
     {
         _more = false;
         return OnGo.InvokeAsync(tab);
+    }
+
+    // BUG-726: More's menu closes on Escape anywhere, a tap outside the bar or focus leaving it (it stayed open over the
+    // case until More was pressed again).
+    private ElementReference _holder, _moreButton;
+    private Popout? _popout;
+
+    private Task Dismissed()
+    {
+        _more = false;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) =>
+        (_popout ??= new Popout(JS, Dismissed)).FollowAsync(_more, _holder, _moreButton);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_popout is not null) await _popout.DisposeAsync();
     }
 }
