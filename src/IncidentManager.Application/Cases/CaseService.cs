@@ -4130,8 +4130,12 @@ public sealed class CaseService
             throw new StaleEditException(Evidence.EvidenceCollection.Line(current.AtUtc, current.From, current.By),
                 "Someone else changed how this file was collected while you were editing. Review it, then save yours again if it's still needed.");
         var now = _clock.UtcNow;
-        var (at, from, by) = Domain.Entities.Evidence.CheckCollection(collection.AtUtc, collection.From, collection.By, now,
+        // A kept time isn't checked again: one moved from another case, or set before the activity start was moved later,
+        // would otherwise refuse an edit of only where from or by whom.
+        var keptAt = collection.AtUtc == ev.CollectedAtUtc;
+        var (at, from, by) = Domain.Entities.Evidence.CheckCollection(keptAt ? null : collection.AtUtc, collection.From, collection.By, now,
             times.OccurredAtUtc ?? times.DetectedAtUtc, ev.CreatedAtUtc);
+        if (keptAt) at = ev.CollectedAtUtc;
         if (at == ev.CollectedAtUtc && from == ev.CollectedFrom && by == ev.CollectedBy) return false;
         (ev.CollectedAtUtc, ev.CollectedFrom, ev.CollectedBy) = (at, from, by);
         ev.ModifiedBy = _user.UserId;
@@ -4278,6 +4282,10 @@ public sealed class CaseService
             throw new InvalidOperationException("This file is a screenshot on a timeline entry. Unlink it in the entry's edit, or retract the entry, first.");
         if (await db.Evidence.AnyAsync(e => e.CaseId == to.Id && e.Sha256 == ev.Sha256 && e.WithdrawnAtUtc == null, ct))
             throw new InvalidOperationException($"{to.CaseNumber} holds this file already. Withdraw it here instead.");
+        // PROD-55: the copy is a second stored file (the withdrawn original counts until it's purged), so it's checked
+        // against the quota and the free-space reserve as an upload is.
+        await Evidence.EvidenceRoom.CheckAsync(db, _evidenceStore, _evidenceLimits?.CurrentValue ?? new(), ev.SizeBytes,
+            checkFileSize: false, ct: ct);
 
         Abstractions.StoredEvidence copy;
         await using (var source = await _evidenceStore.OpenReadAsync(ev.StoragePath, ev.StoredEncrypted, ct))

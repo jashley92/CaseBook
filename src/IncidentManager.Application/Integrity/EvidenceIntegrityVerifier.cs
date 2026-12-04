@@ -85,14 +85,15 @@ public sealed class EvidenceIntegrityVerifier
     {
         // Read the metadata once, then release the DbContext before the (potentially slow) file IO — the
         // re-hash pass must not hold a database connection open while it streams bytes off disk. A left
-        // join so an orphaned evidence row (no parent case) is still verified.
+        // join so an orphaned evidence row (no parent case) is still verified. Unfiltered: a removed case's files stay
+        // stored until it is purged, so they are still checked (and a drift found earlier on one isn't forgotten).
         List<Row> rows;
         using (var db = _factory.CreateDbContext())
         {
             rows = await (
-                from e in db.Evidence.AsNoTracking()
+                from e in db.Evidence.AsNoTracking().IgnoreQueryFilters()
                 where e.PurgedAtUtc == null   // its bytes were deleted on purpose
-                join c in db.Cases.AsNoTracking() on e.CaseId equals c.Id into cj
+                join c in db.Cases.AsNoTracking().IgnoreQueryFilters() on e.CaseId equals c.Id into cj
                 from c in cj.DefaultIfEmpty()
                 select new Row(e.Id, e.CaseId, c != null ? c.CaseNumber : null, e.OriginalFileName,
                     e.Sha256, e.StoragePath, e.StoredEncrypted)).ToListAsync(ct);
@@ -127,6 +128,20 @@ public sealed class EvidenceIntegrityVerifier
             var (kind, actual, detail) = outcome;
             if (kind is { } k)
                 drifts.Add(new EvidenceDrift(r.Id, r.CaseId, r.CaseNumber, r.OriginalFileName, r.Sha256, actual, k, detail!));
+        }
+
+        // A purge doesn't take the gate, so one can delete a file after its row was read above: that file is gone on
+        // purpose, not missing, so it's dropped from the run rather than alarmed as possible tampering.
+        var missing = drifts.Where(d => d.Kind == EvidenceDriftKind.Missing).Select(d => d.EvidenceId).ToList();
+        if (missing.Count > 0)
+        {
+            HashSet<Guid> purged;
+            using (var db = _factory.CreateDbContext())
+                purged = (await db.Evidence.AsNoTracking().IgnoreQueryFilters()
+                    .Where(e => missing.Contains(e.Id) && e.PurgedAtUtc != null).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+            drifts.RemoveAll(d => purged.Contains(d.EvidenceId));
+            rows.RemoveAll(r => purged.Contains(r.Id));
+            known?.ExceptWith(purged);
         }
 
         return new EvidenceVerificationResult(rows.Count, drifts, _clock.UtcNow,

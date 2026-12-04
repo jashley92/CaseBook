@@ -930,6 +930,35 @@ public sealed class EvidenceKeyringTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_purged_during_its_conversion_isnt_brought_back_by_the_swap()
+    {
+        // A purge doesn't take the evidence gate: it records the row purged, then deletes the file. One landing after the
+        // conversion read the rows (here, just before the swap) must not have its file put back, encrypted, by the swap.
+        var (row, path) = await PlainFileAsync("purged meanwhile");
+        var server = Installed("CaseBook evidence server");
+        using var recovery = NewCertificate("r");
+        var ring = Ring(On(server, RecoveryCer(recovery)));
+        await ring.LoadAsync();
+        var conversion = new EvidenceConversion(Scopes(), ring, Options.Create(new EvidenceStoreOptions { RootPath = Evidence }),
+            Options.Create(new ReportOutputOptions { RootPath = Reports }), new IncidentManager.Application.Integrity.EvidenceFileGate(),
+            new EvidenceConversionStatus())
+        {
+            SwapIn = (temp, target) =>
+            {
+                using (var ctx = _database.NewContext())
+                    ctx.Evidence.IgnoreQueryFilters().Where(e => e.Id == row.Id)
+                        .ExecuteUpdate(u => u.SetProperty(e => e.PurgedAtUtc, _clock.UtcNow));
+                File.Delete(target);
+                File.Move(temp, target, overwrite: true);
+            },
+        };
+
+        await conversion.RunAsync(100);
+        File.Exists(Path.Combine(Evidence, path)).Should().BeFalse("the file was purged");
+        File.Exists(Path.Combine(Evidence, path) + ".cbe1").Should().BeFalse();
+    }
+
+    [Fact]
     public void A_store_wide_finding_stays_through_re_check_runs_until_cleared_and_alarms_once()
     {
         var monitor = new IncidentManager.Application.Integrity.EvidenceIntegrityMonitor();

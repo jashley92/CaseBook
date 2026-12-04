@@ -288,6 +288,7 @@ public sealed class EvidenceStorageTests : IDisposable
     private sealed class FlakyStore(IEvidenceStore inner) : IEvidenceStore
     {
         public bool FailNext { get; set; }
+        public bool FailStateSave { get; set; }
         public Task<StoredEvidence> SaveAsync(Guid caseId, Stream content, CancellationToken ct = default) => inner.SaveAsync(caseId, content, ct);
         public Task<Stream> OpenReadAsync(string storagePath, CancellationToken ct = default) => inner.OpenReadAsync(storagePath, ct);
         public Task DiscardUnrecordedAsync(string storagePath) => inner.DiscardUnrecordedAsync(storagePath);
@@ -311,8 +312,32 @@ public sealed class EvidenceStorageTests : IDisposable
         public Task DiscardIncomingAsync(string incoming) => inner.DiscardIncomingAsync(incoming);
         public Task<int> ClearIncomingAsync(TimeSpan olderThan, IReadOnlyCollection<string>? keep = null, CancellationToken ct = default) =>
             inner.ClearIncomingAsync(olderThan, keep, ct);
-        public Task SaveIncomingStateAsync(string incoming, string state, CancellationToken ct = default) => inner.SaveIncomingStateAsync(incoming, state, ct);
+        public Task SaveIncomingStateAsync(string incoming, string state, CancellationToken ct = default) =>
+            FailStateSave ? throw new IOException("The store couldn't be written.") : inner.SaveIncomingStateAsync(incoming, state, ct);
         public Task<IReadOnlyList<(string Incoming, string State)>> ReadIncomingStatesAsync(CancellationToken ct = default) => inner.ReadIncomingStatesAsync(ct);
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task A_start_whose_state_cant_be_saved_doesnt_hold_an_upload_slot(string provider)
+    {
+        // The browser retries a failed start; each failure used to leave its session behind, so a brief storage hiccup
+        // used up the per-person cap until the idle sweep.
+        var (database, caseId) = await OpenAsync(provider);
+        using var _ = database;
+        var flaky = new FlakyStore(Files()) { FailStateSave = true };
+        var svc = Service(database, flaky);
+        for (var i = 0; i < EvidenceUploadSessions.MaxPerUser; i++)
+        {
+            var start = () => svc.BeginUploadAsync(caseId, "big.bin", "", Part * 2L, null);
+            await start.Should().ThrowAsync<IOException>();
+        }
+        _uploads.InProgress.Should().Be(0);
+        (await svc.UnfinishedUploadsAsync(caseId)).Should().BeEmpty("nothing is offered for resuming");
+
+        flaky.FailStateSave = false;
+        var started = await svc.BeginUploadAsync(caseId, "big.bin", "", Part * 2L, null);
+        started.Id.Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -425,6 +450,51 @@ public sealed class EvidenceStorageTests : IDisposable
         (await ctx.Evidence.CountAsync(e => e.OriginalFileName == "b.bin")).Should().Be(0);
         var again = () => svc.CompleteUploadAsync(started.Id);
         await again.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task A_finish_whose_record_fails_to_save_says_so_when_retried_not_that_it_was_canceled(string provider)
+    {
+        var failing = new FailingEvidenceSave();
+        var database = TestDatabase.Open(provider, failing, new AuditChainInterceptor(_hasher, _user, _clock, new CaseChangeNotifier()));
+        using var _ = database;
+        Guid caseId;
+        await using (var ctx = database.NewContext())
+        {
+            await DevDataSeeder.SeedAsync(ctx, _clock);
+            caseId = (await ctx.Cases.FirstAsync(c => c.CaseNumber == "2026-01_Phishing_Wave")).Id;
+        }
+        var svc = Service(database, Files());
+        var bytes = Random(Part + 10);
+        var started = await svc.BeginUploadAsync(caseId, "c.bin", "", bytes.Length, null);
+        await SendAllAsync(svc, started, bytes);
+
+        failing.Fail = true;
+        var complete = () => svc.CompleteUploadAsync(started.Id);
+        await complete.Should().ThrowAsync<DbUpdateException>();
+        StoredFiles().Should().BeEmpty("bytes without a record are discarded (BUG-206)");
+        failing.Fail = false;
+
+        // The browser retries a failed finish: it must hear the record wasn't saved, not that the analyst canceled.
+        var again = () => svc.CompleteUploadAsync(started.Id);
+        (await again.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().NotContain("canceled").And.Contain("couldn't be recorded");
+    }
+
+    // Refuses the save that would record a new piece of evidence, as a database that's down at that moment would.
+    private sealed class FailingEvidenceSave : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public bool Fail;
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Fail && eventData.Context!.ChangeTracker.Entries<Evidence>().Any(e => e.State == EntityState.Added))
+                throw new DbUpdateException("The database is down.");
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Theory]

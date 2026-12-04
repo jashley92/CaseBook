@@ -64,18 +64,20 @@ public static class EvidenceRoom
     public static async Task<EvidenceStorageUse> UseAsync(IAppDbContext db, IEvidenceStore store, EvidenceStorageOptions o,
         bool withVolume = false, CancellationToken ct = default)
     {
-        // A purged file's bytes are gone, so they don't count.
-        var used = await db.Evidence.AsNoTracking().Where(e => e.PurgedAtUtc == null).SumAsync(e => (long?)e.SizeBytes, ct) ?? 0;
+        // A purged file's bytes are gone, so they don't count; a removed (not yet purged) case's files are still stored, so they do.
+        var used = await db.Evidence.AsNoTracking().IgnoreQueryFilters().Where(e => e.PurgedAtUtc == null).SumAsync(e => (long?)e.SizeBytes, ct) ?? 0;
         return new EvidenceStorageUse(used, o.QuotaBytes, await store.FreeBytesAsync(ct), o.ReserveBytes,
             withVolume ? await store.TotalBytesAsync(ct) : null);
     }
 
     /// <summary>Refuses (with a message for the uploader) a file of <paramref name="size"/> bytes that doesn't fit.</summary>
+    /// <param name="checkFileSize">False for a copy of a file already taken (a move), which passed the largest-file limit
+    /// when it was uploaded: only the quota and the free space apply to it.</param>
     public static async Task CheckAsync(IAppDbContext db, IEvidenceStore store, EvidenceStorageOptions o, long size,
-        bool alreadyStored = false, CancellationToken ct = default)
+        bool alreadyStored = false, bool checkFileSize = true, CancellationToken ct = default)
     {
         if (size < 0) throw new ArgumentException("That file's size couldn't be read. Try again.");
-        if (size > o.MaxUploadBytes)
+        if (checkFileSize && size > o.MaxUploadBytes)
             throw new SettingLimitException($"That file is {Size(size)}; the largest file CaseBook takes is {Size(o.MaxUploadBytes)}. " +
                                         "An administrator can raise the limit (Administration › Evidence storage).", "Evidence:MaxUploadMB");
         var use = await UseAsync(db, store, o, ct: ct);

@@ -44,6 +44,7 @@ public sealed class EvidenceUploadSessions
         public DateTimeOffset LastActivity { get; set; } = now;
         public Guid? EvidenceId { get; set; }             // set once recorded
         public bool Ended { get; set; }                    // recorded or abandoned
+        public string? EndedBecause { get; set; }          // why a finish failed after the parts were committed
         public int Parts => (int)((Size + PartBytes - 1) / PartBytes);
 
         // Review finding 4: the part being written and its SHA-256, kept until it's committed. A write that failed part-way

@@ -943,9 +943,9 @@
         return @<th aria-sort="@ariaSort"><button type="button" class="im-sort @(on ? "on" : "")" @onclick="() => SetSort(sort)">@label<span class="bi @icon" aria-hidden="true"></span></button></th>;
     }
 
-    // Only image evidence can be previewed inline (the /inline endpoint serves image/* only).
+    // Only image evidence can be previewed inline (the /inline endpoint serves image/* only), and not once purged.
     private static bool IsImageEvidence(Evidence ev) =>
-        ev.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
+        !ev.IsPurged && ev.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
 
     // REL-06: friendly, consistent message for a file over the size limit (used by the picker and drop paths). PROD-55:
     // the limit is the administrator's.

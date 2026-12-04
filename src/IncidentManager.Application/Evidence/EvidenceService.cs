@@ -215,9 +215,10 @@ public sealed class EvidenceService
         if (size <= 0) throw new ArgumentException("That file is empty.");
         await EvidenceRoom.CheckAsync(db, _store, Limits, size, ct: ct);
         var incoming = await _store.BeginIncomingAsync(ct);
+        EvidenceUploadSessions.Session? s = null;
         try
         {
-            var s = Uploads.Create(_user.UserId, caseId, fileName,
+            s = Uploads.Create(_user.UserId, caseId, fileName,
                 string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType, description, size, incoming,
                 _clock.UtcNow);
             s.Sample = Sample(sample);
@@ -227,6 +228,9 @@ public sealed class EvidenceService
         }
         catch
         {
+            // A start that failed (its state not saved) mustn't keep its session: the browser retries it, and each one
+            // left behind would hold one of the person's upload slots until the idle sweep.
+            if (s is not null) Uploads.Forget(s);
             await _store.DiscardIncomingAsync(incoming);
             throw;
         }
@@ -286,7 +290,7 @@ public sealed class EvidenceService
             using var db = _factory.CreateDbContext();
             if (s.EvidenceId is { } done)
                 return await db.Evidence.AsNoTracking().FirstAsync(e => e.Id == done, ct);
-            if (s.Ended) throw new InvalidOperationException("That upload was canceled. Start it again.");
+            if (s.Ended) throw new InvalidOperationException(s.EndedBecause ?? "That upload was canceled. Start it again.");
             if (s.Committed != s.Size)
                 throw new InvalidOperationException($"The upload is missing parts: {s.Committed:N0} of {s.Size:N0} bytes arrived.");
             var collection = await CheckCanUploadAsync(db, s.CaseId, s.FileName, s.Description, s.Collected, ct);
@@ -312,7 +316,18 @@ public sealed class EvidenceService
             var stored = await _store.CommitIncomingAsync(s.Incoming, s.CaseId, sha, s.Size, ct);
             s.Ended = true;   // the parts are now the stored file: abandoning must not touch them
             s.Release();
-            var evidence = await RecordAsync(db, s.CaseId, s.FileName, s.ContentType, s.Description, collection, stored, ct);
+            Domain.Entities.Evidence evidence;
+            try
+            {
+                evidence = await RecordAsync(db, s.CaseId, s.FileName, s.ContentType, s.Description, collection, stored, ct);
+            }
+            catch (Exception ex)
+            {
+                // The record failed and its bytes were discarded (BUG-206): the browser's retry of the finish must hear that,
+                // not that the upload was canceled.
+                s.EndedBecause = ex is ArgumentException ? ex.Message : "The file couldn't be recorded, so it wasn't kept. Upload it again.";
+                throw;
+            }
             s.EvidenceId = evidence.Id;
             s.LastActivity = _clock.UtcNow;
             return evidence;
@@ -553,6 +568,8 @@ public sealed class EvidenceService
     {
         using var db = _factory.CreateDbContext();
         var evidence = await LoadScopedAsync(db, evidenceId, ct);
+        // A purged file's bytes can't be shown, so a "Viewed" here would be a false custody entry after its "Purged".
+        if (evidence.IsPurged) return false;
 
         var since = _clock.UtcNow - ViewDedupWindow;
         var recent = await db.CustodyEvents.AsNoTracking()
@@ -750,7 +767,9 @@ public sealed class EvidenceService
         var caseId = package.CaseId;
         var ids = package.Files.Select(f => f.Evidence.Id).ToList();
         using var db = _factory.CreateDbContext();
-        var rows = (await db.Evidence.Where(e => e.CaseId == caseId && ids.Contains(e.Id)).ToListAsync(ct)).ToDictionary(e => e.Id);
+        // Past the removed-case filter: a case removed mid-send hid its files, so their custody stopped at "Transfer begun".
+        var rows = (await db.Evidence.IgnoreQueryFilters().Where(e => e.CaseId == caseId && ids.Contains(e.Id)).ToListAsync(ct))
+            .ToDictionary(e => e.Id);
         var now = _clock.UtcNow;
         for (var i = 0; i < package.Files.Count; i++)
         {

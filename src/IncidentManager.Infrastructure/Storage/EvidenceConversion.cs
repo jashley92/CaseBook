@@ -129,7 +129,7 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
         return converted;
     }
 
-    private enum Outcome { Converted, Busy, Mismatch, NoRoom }
+    private enum Outcome { Converted, Busy, Mismatch, NoRoom, Purged }
 
     /// <summary>BUG-712: the row says its file is stored encrypted. It's in the row hash, so it's written as CaseBook's
     /// upkeep (IntegrityUpkeep), through the audit; false when the row isn't there or can't be vouched for (BUG-639: put
@@ -197,6 +197,9 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
             if (record is not null && !await record(true)) { TryDelete(temp); return Outcome.Mismatch; }
             markedEncrypted = record is not null;
             SwapIn(temp, path);
+            // A purge doesn't take the gate: it records the row purged, then deletes the file. One that landed after the rows
+            // were read would have its file put back (encrypted) by the swap, and nothing looks at a purged row's file again.
+            if (evidenceId is { } purgedId && await PurgedAsync(purgedId, ct)) { TryDelete(path); return Outcome.Purged; }
             return Outcome.Converted;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -206,6 +209,21 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
             // saying encrypted over the plain file: unreadable, and a false tamper alarm from the re-check. Put it back as plain.
             if (markedEncrypted) await UndoRecordAsync(record!);
             return Outcome.Busy;
+        }
+    }
+
+    private async Task<bool> PurgedAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(ct);
+            return await db.Evidence.IgnoreQueryFilters().AnyAsync(e => e.Id == id && e.PurgedAtUtc != null, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger?.LogWarning(e, "Couldn't check whether a converted evidence file was purged meanwhile.");
+            return false;
         }
     }
 

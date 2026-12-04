@@ -145,6 +145,38 @@ public sealed class EvidenceAfterlifeTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task Moving_a_file_is_refused_when_its_copy_would_take_evidence_past_the_quota(string provider)
+    {
+        using var db = Open(provider);
+        var wrong = await OpenCaseAsync(db, "Wrong");
+        var right = await OpenCaseAsync(db, "Right");
+        var rightNumber = await RowCaseNumberAsync(db, right);
+        var ev = await UploadAsync(db, wrong, "phish.eml", "Subject: invoice");
+        const long gib = 1024L * 1024 * 1024;
+        var size = (await RowAsync(db, ev)).SizeBytes;
+        await using (var raw = new AppDbContext(db.OptionsWithoutInterceptors))
+        {
+            // A record standing for a large file already stored, so evidence is 5 bytes short of its 1 GB quota.
+            raw.Evidence.Add(new Evidence
+            {
+                CaseId = wrong, OriginalFileName = "big.raw", ContentType = "application/octet-stream", SizeBytes = gib - 5 - size,
+                Sha256 = new string('a', 64), StoragePath = "x/y.bin", CreatedBy = "seed", CreatedAtUtc = _clock.UtcNow,
+            });
+            await raw.SaveChangesAsync();
+        }
+        _limits.CurrentValue = new EvidenceStorageOptions { StorageQuotaGB = 1, MinFreeSpaceGB = 0 };
+
+        // The move stores a second copy (the withdrawn original still counts until it's purged), so it's checked as an upload is.
+        var move = () => Cases(db).MoveEvidenceAsync(wrong, ev, rightNumber, "Filed on the wrong case");
+        (await move.Should().ThrowAsync<IncidentManager.Application.Common.SettingLimitException>())
+            .Which.SettingKey.Should().Be("Evidence:StorageQuotaGB");
+        (await RowAsync(db, ev)).IsWithdrawn.Should().BeFalse();
+        await using var ctx = db.NewContext();
+        (await ctx.Evidence.AnyAsync(e => e.CaseId == right)).Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task Moving_a_file_between_a_restricted_case_and_an_open_one_is_refused_until_the_exposure_is_confirmed(string provider /* BUG-129's class, for moves */)
     {
         using var db = Open(provider);
@@ -217,6 +249,22 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         await reinstate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*purged*");
         _siem.Events.Should().Contain(e => e.EventId == SecurityEventIds.EvidencePurged);
         await ChainIsValidAsync(db);
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task Previewing_a_purged_file_records_no_viewed_custody_event(string provider)
+    {
+        // Its bytes are gone, so nothing was shown: a "Viewed" after "Purged" would be a false custody entry.
+        using var db = Open(provider);
+        var caseId = await OpenCaseAsync(db, "Purged view");
+        var ev = await UploadAsync(db, caseId, "shot.txt", "bytes");
+        await Cases(db).WithdrawEvidenceAsync(caseId, ev, "Wrong case");
+        _clock.UtcNow = Start.AddDays(31);
+        await Cases(db).PurgeEvidenceAsync(caseId, ev, "Personal data");
+
+        (await Evidence(db).RecordViewedAsync(ev)).Should().BeFalse();
+        (await RowAsync(db, ev)).CustodyEvents.Select(c => c.Action).Should().NotContain("Viewed");
     }
 
     [Theory]

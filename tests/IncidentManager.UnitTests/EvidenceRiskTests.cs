@@ -26,6 +26,18 @@ public sealed class EvidenceRiskTests
     public void Programs_scripts_macros_and_pages_are_risky(string name, string? type) =>
         EvidenceRisk.IsRisky(name, type).Should().BeTrue();
 
+    // Windows drops trailing dots and spaces when it saves a file, so "payload.exe." arrives on disk as payload.exe.
+    [Theory]
+    [InlineData("payload.exe.")]
+    [InlineData("payload.exe..")]
+    [InlineData("payload.exe ")]
+    [InlineData("payload.exe. .")]
+    public void A_name_ending_in_dots_or_spaces_is_judged_by_the_name_Windows_saves(string name)
+    {
+        EvidenceRisk.IsRisky(name, "application/octet-stream").Should().BeTrue();
+        EvidenceRisk.Reason(name, null).Should().Be("a .exe file can run on your computer");
+    }
+
     [Theory]
     [InlineData("export.csv", "text/csv")]
     [InlineData("screenshot.png", "image/png")]

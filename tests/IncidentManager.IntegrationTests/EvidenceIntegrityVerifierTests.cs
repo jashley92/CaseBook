@@ -56,7 +56,9 @@ public sealed class EvidenceIntegrityVerifierTests : IDisposable
     private FileEvidenceStore Store() =>
         new(Options.Create(new EvidenceStoreOptions { RootPath = _storeDir }));
 
-    private EvidenceService NewEvidenceService() => new(NewFactory(), Store(), _user, _clock, new NoOpAuditWriter());
+    // The volume's free space isn't what these tests check.
+    private EvidenceService NewEvidenceService() => new(NewFactory(), Store(), _user, _clock, new NoOpAuditWriter(),
+        new TestOptionsMonitor<EvidenceStorageOptions>(new EvidenceStorageOptions { MinFreeSpaceGB = 0 }));
 
     private sealed class CapturingNotifier : IEvidenceIntegrityAlertNotifier
     {
@@ -157,6 +159,33 @@ public sealed class EvidenceIntegrityVerifierTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_on_a_removed_but_not_purged_case_is_still_checked_and_counted()
+    {
+        // The removed-case query filter hid these files, so the re-check skipped them, a share run forgot their
+        // earlier drift, and the quota left their bytes out.
+        var caseId = await SeedCaseAsync();
+        var (id, storagePath) = await UploadAsync(caseId, "evidence.bin", "original-bytes");
+        await File.WriteAllTextAsync(AbsPathFor(storagePath), "tampered-bytes");
+        await using (var db = NewContext())
+        {
+            var stored = await db.Cases.SingleAsync(x => x.Id == caseId);
+            db.Entry(stored).Property(x => x.RemovedAtUtc).CurrentValue = _clock.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var result = await NewVerifier(new EvidenceIntegrityMonitor(), new CapturingNotifier()).VerifyShareAsync(0, 3);
+        result.KnownIds.Should().Contain(id, "a share run keeps a drift found earlier only for a file it still knows");
+        var all = await NewVerifier(new EvidenceIntegrityMonitor(), new CapturingNotifier()).VerifyAllAsync();
+        var drift = all.Drifts.Should().ContainSingle().Subject;
+        drift.EvidenceId.Should().Be(id);
+        drift.CaseNumber.Should().Be("2026-01_Phishing_Wave");
+
+        await using var check = NewContext();
+        (await EvidenceRoom.UseAsync(check, Store(), new EvidenceStorageOptions())).UsedBytes
+            .Should().Be("original-bytes".Length, "the removed case's bytes are still stored");
+    }
+
+    [Fact]
     public async Task A_missing_file_is_reported_as_missing()
     {
         var caseId = await SeedCaseAsync();
@@ -170,6 +199,45 @@ public sealed class EvidenceIntegrityVerifierTests : IDisposable
         drift.EvidenceId.Should().Be(id);
         drift.Kind.Should().Be(EvidenceDriftKind.Missing);
         drift.ActualSha256.Should().BeNull();
+    }
+
+    // Opens like the real store, but purges the target file (its row marked, then its bytes deleted, as both purge paths
+    // do) just before the run reaches it: the purge lands after the run read its rows.
+    private sealed class PurgeMidRunStore(IEvidenceStore inner, string target, Func<Task> purge) : IEvidenceStore
+    {
+        public Task<StoredEvidence> SaveAsync(Guid caseId, Stream content, CancellationToken ct = default) => inner.SaveAsync(caseId, content, ct);
+        public async Task<Stream> OpenReadAsync(string storagePath, CancellationToken ct = default)
+        {
+            if (storagePath == target) await purge();
+            return await inner.OpenReadAsync(storagePath, ct);
+        }
+        public Task<Stream> OpenReadAsync(string storagePath, bool? encrypted, CancellationToken ct = default) => OpenReadAsync(storagePath, ct);
+    }
+
+    [Fact]
+    public async Task A_file_purged_during_the_run_is_not_reported_missing_or_alarmed()
+    {
+        var caseId = await SeedCaseAsync();
+        var (id, storagePath) = await UploadAsync(caseId, "purged.bin", "purge-me");
+        await UploadAsync(caseId, "kept.bin", "keep-me");
+        var store = new PurgeMidRunStore(Store(), storagePath, async () =>
+        {
+            await using (var db = NewContext())
+            {
+                var row = await db.Evidence.SingleAsync(e => e.Id == id);
+                row.PurgedAtUtc = _clock.UtcNow;
+                await db.SaveChangesAsync();
+            }
+            File.Delete(AbsPathFor(storagePath));
+        });
+        var monitor = new EvidenceIntegrityMonitor();
+        var notifier = new CapturingNotifier();
+
+        var result = await new EvidenceIntegrityVerifier(NewFactory(), store, _clock, monitor, notifier).VerifyAndTrackAsync(0, 1);
+
+        result.Drifts.Should().BeEmpty("an administrator's purge isn't a missing (possibly tampered) file");
+        result.CheckedCount.Should().Be(1, "only the file still stored was checked");
+        notifier.Calls.Should().BeEmpty();
     }
 
     [Fact]

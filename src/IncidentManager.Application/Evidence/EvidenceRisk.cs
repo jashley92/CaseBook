@@ -51,8 +51,10 @@ public static class EvidenceRisk
     public static string? Reason(string? fileName, string? contentType, ReadOnlySpan<byte> header = default)
     {
         if (ByHeader(header) is { } what) return what;
-        var ext = Path.GetExtension(fileName ?? "");
-        if (ext.Length > 0 && Extensions.Contains(ext.TrimEnd('.', ' '))) return $"a {ext.ToLowerInvariant()} file can run on your computer";
+        // Trim trailing dots and spaces first, as Windows does when it saves: "payload.exe." lands as payload.exe, but
+        // its extension on the raw name is empty.
+        var ext = Path.GetExtension((fileName ?? "").TrimEnd('.', ' '));
+        if (ext.Length > 0 && Extensions.Contains(ext)) return $"a {ext.ToLowerInvariant()} file can run on your computer";
         var type = (contentType ?? "").Split(';')[0].Trim();
         if (type.Contains("macroenabled", StringComparison.OrdinalIgnoreCase)) return "an Office file with macros can run code";
         if (Types.Contains(type)) return "a file of this type can run on your computer";
