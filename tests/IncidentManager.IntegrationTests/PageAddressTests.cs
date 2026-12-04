@@ -48,6 +48,30 @@ public class PageAddressTests
     }
 
     [Fact]
+    public async Task A_new_set_of_rows_the_same_size_opens_on_the_page_the_address_names()
+    {
+        // A filter change on the Access log drops page= from the address; the new result was capped at 500 rows as the
+        // old one was, and the table stayed on page 3 of it while the address said page 1.
+        await using var r = RecordingRenderer.Create();
+        r.Nav.NavigateTo("access-log?page=3");
+        await r.Mount<DataTable<int>>(Table("page"));
+        r.Shows("row 101.").Should().BeTrue();
+
+        r.Nav.NavigateTo("access-log?type=View", replace: true);
+        var filtered = Table("page");
+        filtered["Items"] = (IReadOnlyList<int>)Enumerable.Range(1001, 120).ToList();
+        await r.SetParameters(filtered);
+        r.Shows("row 1001.").Should().BeTrue("the address has no page=, so the new rows open on the first page");
+
+        // A live refresh of the same set (the address still naming page 3) keeps the page.
+        await r.Do(() => r.Nav.NavigateTo("access-log?type=View&page=3", replace: true));
+        var refreshed = Table("page");
+        refreshed["Items"] = (IReadOnlyList<int>)Enumerable.Range(1001, 120).ToList();
+        await r.SetParameters(refreshed);
+        r.Shows("row 1101.").Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_page_past_the_end_or_not_a_number_is_read_as_the_nearest_page()
     {
         await using var past = RecordingRenderer.Create();
