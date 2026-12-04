@@ -98,5 +98,24 @@ public sealed class ReclassifyStaleSheetTests : IDisposable
         (await ClassOf(c.Id)).Should().Be(Classification.Incident);
     }
 
+    [Fact]
+    public async Task The_refusal_names_the_class_the_case_has_now_and_stamps_it_for_the_retry()
+    {
+        var svc = Cases();
+        var adverse = await OpenAsync(svc, Classification.AdverseEvent);
+        var intake = await OpenAsync(svc, null);
+        var openedOnIncident = new ExpectedClassification(Classification.Incident);
+
+        var onAdverse = await FluentActions.Awaiting(() => svc.ReclassifyAsync(adverse.Id, Classification.Breach, "Data left",
+            expectedFrom: openedOnIncident)).Should().ThrowAsync<StaleEditException>();
+        onAdverse.Which.Message.Should().Contain("Adverse Event");
+        onAdverse.Which.CurrentStamp.Should().Be(nameof(Classification.AdverseEvent));
+
+        var onIntake = await FluentActions.Awaiting(() => svc.ReclassifyAsync(intake.Id, Classification.Breach, "Data left",
+            expectedFrom: openedOnIncident)).Should().ThrowAsync<StaleEditException>();
+        onIntake.Which.Message.Should().Contain("Complex Event");
+        onIntake.Which.CurrentStamp.Should().BeEmpty("a case not yet on the ladder stamps as no class");
+    }
+
     public void Dispose() => _connection.Dispose();
 }

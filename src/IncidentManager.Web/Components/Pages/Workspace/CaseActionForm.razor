@@ -626,7 +626,9 @@
                             : AsksContainedAt(D.NewPhase) && D.ContainedAt is { } lca   // FR-51
                                 ? new CaseService.ContainmentDecision(WallClock.ToUtc(lca, TimeDisp.Zone), null)
                                 : null,
-                        resolvedAtUtc: Case.SkipsRecovery(D.NewPhase) && D.ResolvedAt is { } ra ? WallClock.ToUtc(ra, TimeDisp.Zone) : null);
+                        resolvedAtUtc: Case.SkipsRecovery(D.NewPhase) && D.ResolvedAt is { } ra ? WallClock.ToUtc(ra, TimeDisp.Zone) : null,
+                        expectedFromPhase: D.PhaseFrom);
+                    if (!Reopened) D.PhaseFrom = D.NewPhase;
                     if (!Reopened) D.PhaseReason = null;
                     if (!Reopened) (D.WasContained, D.ContainedAt, D.ContainmentNotNeededReason, D.ResolvedAt) = (null, null, null, null);
                     done = $"Phase changed to {Ui.Label(D.NewPhase)}";
@@ -757,8 +759,12 @@
             else if (D.Name == "materiality") D.MaterialityBaseline = ex.CurrentStamp;
             else if (D.Name == "reclass")   // the class a colleague just set: Apply again means it, as a lowering if it is one
                 D.ReclassFrom = new(IncidentManager.Domain.Common.EnumNames.TryParse<Classification>(ex.CurrentStamp, out var now) ? now : null);
-            D.Error = ex.Message + " Your entries weren't saved. Review the current values, then select Apply again to overwrite them, or Cancel to discard yours.";
+            else if (D.Name == "status" && IncidentManager.Domain.Common.EnumNames.TryParse<CasePhase>(ex.CurrentStamp, out var now)) D.PhaseFrom = now;   // moved by a colleague
+            D.Error = D.Name == "status"
+                ? ex.Message + " Your move wasn't applied."
+                : ex.Message + " Your entries weren't saved. Review the current values, then select Apply again to overwrite them, or Cancel to discard yours.";
             await OnStale.InvokeAsync();
+            if (D.Name == "status") await OnTargetChanged.InvokeAsync("status");   // the gate for a move from the new phase
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {

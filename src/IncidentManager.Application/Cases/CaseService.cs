@@ -1333,10 +1333,12 @@ public sealed class CaseService
     /// <param name="containment">BUG-165: when moving past Containment without it, when it was contained or why it
     /// wasn't needed. FR-51: moving on from Containment before it was marked contained, when it was contained.</param>
     /// <param name="resolvedAtUtc">BUG-208: when moving past Recovery without it, when it was resolved.</param>
+    /// <param name="expectedFromPhase">The phase the analyst picked the move from; when the case has moved since, the
+    /// move is refused (<see cref="StaleEditException"/>). Null skips the check (the import).</param>
     public async Task ChangePhaseAsync(Guid id, CasePhase to, string? reason,
         IReadOnlySet<Guid>? attestedRequirementIds = null, string? overrideJustification = null,
         DateTimeOffset? effectiveAtUtc = null, CaseClosing? closing = null, ContainmentDecision? containment = null,
-        DateTimeOffset? resolvedAtUtc = null, CancellationToken ct = default)
+        DateTimeOffset? resolvedAtUtc = null, CasePhase? expectedFromPhase = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
@@ -1348,6 +1350,11 @@ public sealed class CaseService
             throw new InvalidOperationException("This case is already closed: someone closed it while you were writing. Reload to see how it was closed.");
         if (closing is not null && !closingNow)
             throw new ArgumentException("An outcome is recorded only when a case is closed.");
+        // A phase sheet opened before a colleague moved the case would otherwise apply from where the case is now: a
+        // backwards move nobody picked, which can also take back their "containment wasn't needed" (BUG-229).
+        if (expectedFromPhase is { } expectedFrom && c.Phase != expectedFrom)
+            throw new StaleEditException(c.Phase.ToString(),
+                $"Someone moved this case to {(c.Phase == CasePhase.PostIncident ? "Post-Incident" : c.Phase.ToString())} while you were choosing. Check the phase, then apply again.");
 
         string? outcomeKey = null;
         if (closingNow)

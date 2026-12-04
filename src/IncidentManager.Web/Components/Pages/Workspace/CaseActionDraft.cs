@@ -38,6 +38,9 @@ public sealed class CaseActionDraft
     /// (a "raise to Incident" picked on an Adverse Event mustn't lower a fresh Breach).</summary>
     public ExpectedClassification? ReclassFrom { get; set; }
     public CasePhase NewPhase { get; set; } = CasePhase.Triage;
+    /// <summary>The phase the case was in when the status sheet opened: the move is picked from it, so Apply is refused
+    /// when a colleague has moved the case since (a live reload replaces the case, not this).</summary>
+    public CasePhase? PhaseFrom { get; set; }
     public string? PhaseReason { get; set; }
     /// <summary>BUG-165: going past Containment without it: true = it was contained (at <see cref="ContainedAt"/>, a wall
     /// time in the display zone), false = it wasn't needed (<see cref="ContainmentNotNeededReason"/>), null = not said.</summary>
