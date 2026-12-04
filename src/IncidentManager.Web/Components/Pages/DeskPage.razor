@@ -13,6 +13,7 @@
 @inject IncidentManager.Application.Abstractions.ICurrentUser CurrentUser
 @inject IClock Clock
 @inject TimeDisplay TimeDisp
+@inject IncidentManager.Application.Abstractions.IOrganizationTimeZone OrgZone
 @inject IncidentManager.Application.Abstractions.IUserDirectory Users
 @inject IAuthorizationService Authz
 @inject AuthenticationStateProvider AuthState
@@ -182,7 +183,7 @@
                                             <div class="im-desk-sub">
                                                 @if (why is { } w) { <WhyChip Icon="@w.Icon" Text="@w.Text" /> }
                                                 <span class="im-casenum" title="@t.CaseNumber">@t.CaseNumber</span>
-                                                @if (t.DueAtUtc is { } due) { <span class="@(due < now ? "im-desk-late" : "")" title="@TimeDisp.Long(due)">@TimeDisp.Brief(due, now)</span> }
+                                                @if (t.DueAtUtc is { } due) { <span class="@(due < now ? "im-desk-late" : "")" title="@TimeDisp.Long(due)">@TimeDisp.BriefDue(due, now, OrgZone.Current)</span> }
                                             </div>
                                         </div>
                                         <AuthorizeView Policy="@Policies.EditCases">
@@ -361,13 +362,14 @@
         _ => null
     };
 
-    // Buckets by the viewer's own calendar day.
+    // Buckets by the viewer's own calendar day. WF-64: a due picked as a bare date is its day on the organization's
+    // calendar, as on the Tasks tab (23:59 in New York is the next day in UTC).
     private int Bucket(DateTimeOffset? due, DateTimeOffset now)
     {
         if (due is not { } d) return 5;
         if (d < now) return 0;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeDisp.Zone).DateTime);
-        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(d, TimeDisp.Zone).DateTime);
+        var day = DateOnly.FromDateTime(DayValues.DayOf(d, TimeDisp.Zone, OrgZone.Current));
         var diff = day.DayNumber - today.DayNumber;
         return diff <= 0 ? 1 : diff == 1 ? 2 : diff <= 7 ? 3 : 4;
     }

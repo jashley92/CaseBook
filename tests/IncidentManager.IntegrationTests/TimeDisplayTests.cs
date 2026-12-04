@@ -156,6 +156,19 @@ public class TimeDisplayTests
         finally { System.Globalization.CultureInfo.CurrentCulture = was; }
     }
 
+    // WF-64: the Desk printed a New York organization's "due 16 Aug" (23:59 EDT, 03:59 UTC on the 17th) as "Mon 03:59" to
+    // a viewer on UTC, the next day. A bare-date due reads as its day; a due with a time stays a Brief time.
+    [Fact]
+    public void BriefDue_prints_a_bare_date_due_as_the_organizations_day()
+    {
+        var t = new TimeDisplay();
+        var newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var due = new DateTimeOffset(2026, 8, 17, 3, 59, 0, TimeSpan.Zero);
+        t.BriefDue(due, Instant, newYork).Should().Be("Sun 16 Aug");
+        t.BriefDue(due.AddYears(1), Instant, newYork).Should().Be("16 Aug 2027");
+        t.BriefDue(Instant, Instant, newYork).Should().Be(t.Brief(Instant, Instant));
+    }
+
     [Fact]
     public void Audit_times_are_utc_whatever_the_display(/* UX-57 */)
     {

@@ -162,6 +162,14 @@ public sealed class TimeDisplay
         return z.Year == n.Year ? z.ToString("ddd d MMM", Inv) : z.ToString("d MMM yyyy", Inv);
     }
 
+    /// <summary>WF-64: <see cref="Brief"/> for a due: a due picked without a time (23:59 on the organization's calendar)
+    /// reads as its day there ("Fri 4 Dec"), not as a time on the next day in the viewer's zone.</summary>
+    public string BriefDue(DateTimeOffset ts, DateTimeOffset nowUtc, TimeZoneInfo organization)
+    {
+        if (Components.Pages.Workspace.DayValues.FromUtc(ts, Zone, organization) is not (var d, null)) return Brief(ts, nowUtc);
+        return d.Year == ToZone(nowUtc).Year ? d.ToString("ddd d MMM", Inv) : d.ToString(DayPattern, Inv);
+    }
+
     /// <summary>Calendar date in the active zone (no time), for due dates and month labels.</summary>
     // BUG-530: invariant like the other helpers, so a non-Gregorian server calendar can't print a different year here.
     public string DateOnly(DateTimeOffset ts) => ToZone(ts).ToString(DayPattern, Inv);

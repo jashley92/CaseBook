@@ -64,8 +64,10 @@ public sealed class AgendaService
     /// Builds the board for the current user. <paramref name="ownerFilter"/> is null/empty for everyone,
     /// <see cref="MineOwnerFilter"/> for the caller's own items, or a specific owner value.
     /// </summary>
-    /// <paramref name="zone"/> decides where "today" ends (the viewer's display zone); UTC when not given.
-    public async Task<AgendaBoard> GetBoardAsync(string? ownerFilter = null, TimeZoneInfo? zone = null, CancellationToken ct = default)
+    /// <paramref name="zone"/> decides where "today" ends (the viewer's display zone); UTC when not given. A due picked as a
+    /// bare date is banded on its day on the <paramref name="organization"/>'s calendar (WF-64).
+    public async Task<AgendaBoard> GetBoardAsync(string? ownerFilter = null, TimeZoneInfo? zone = null,
+        TimeZoneInfo? organization = null, CancellationToken ct = default)
     {
         using var db = _factory.CreateDbContext();
         var now = _clock.UtcNow;
@@ -91,7 +93,7 @@ public sealed class AgendaService
 
         var buckets = Enum.GetValues<AgendaBucketKind>()
             .Select(kind => new AgendaBucket(kind, items
-                .Where(i => Bucket(i.DueAtUtc, now, zone ?? TimeZoneInfo.Utc) == kind)
+                .Where(i => Bucket(i.DueAtUtc, now, zone ?? TimeZoneInfo.Utc, organization) == kind)
                 .OrderBy(i => i.DueAtUtc ?? DateTimeOffset.MaxValue)
                 .ThenBy(i => i.CaseNumber, StringComparer.OrdinalIgnoreCase)
                 .ToList()))
@@ -166,17 +168,24 @@ public sealed class AgendaService
     /// <summary>
     /// Buckets a due date relative to <paramref name="now"/>, with calendar days in <paramref name="zone"/>: today ends
     /// at local midnight, and "this week" runs through the six days after it. Shared with the email digest.
+    /// WF-64: given the <paramref name="organization"/>'s zone, a due at 23:59 there (picked as a bare date) falls on that
+    /// day, not on the day the instant lands on in <paramref name="zone"/> (a New York "due 4 Dec" is 5 Dec in UTC).
     /// </summary>
-    public static AgendaBucketKind Bucket(DateTimeOffset? due, DateTimeOffset now, TimeZoneInfo zone)
+    public static AgendaBucketKind Bucket(DateTimeOffset? due, DateTimeOffset now, TimeZoneInfo zone, TimeZoneInfo? organization = null)
     {
         if (due is not { } d) return AgendaBucketKind.NoDueDate;
         if (d < now) return AgendaBucketKind.Overdue;
 
         var today = ZonedDays.Of(now, zone);
-        if (d < ZonedDays.StartUtc(today.AddDays(1), zone)) return AgendaBucketKind.Today;
-        if (d < ZonedDays.StartUtc(today.AddDays(7), zone)) return AgendaBucketKind.ThisWeek; // through end of the week ahead
-        return AgendaBucketKind.Later;
+        var day = organization is not null && TimeZoneInfo.ConvertTime(d, organization).TimeOfDay == BareDateDue
+            ? ZonedDays.Of(d, organization)
+            : ZonedDays.Of(d, zone);
+        var ahead = day.DayNumber - today.DayNumber;
+        return ahead <= 0 ? AgendaBucketKind.Today : ahead < 7 ? AgendaBucketKind.ThisWeek : AgendaBucketKind.Later; // through end of the week ahead
     }
+
+    // WF-64: the time of day a due picked without a time is stored at, on the organization's calendar (DayValues.EndOfDay).
+    private static readonly TimeSpan BareDateDue = new(23, 59, 0);
 
     private bool MatchesOwner(string? owner, string? ownerFilter)
     {

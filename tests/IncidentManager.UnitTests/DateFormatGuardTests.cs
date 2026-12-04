@@ -40,6 +40,21 @@ public sealed partial class DateFormatGuardTests
         card.Should().Contain("TimeDisp.Day(due, OrgZone.Current)");
     }
 
+    // WF-64: the Desk and the Agenda grouped and printed a bare-date due in the viewer's zone, so a New York organization's
+    // "due 4 Dec" sat under Tomorrow (Desk) or This week (Agenda) at "5 Dec 04:59" for a viewer on UTC. Both read the
+    // organization's calendar, as the Tasks tab does.
+    [Fact]
+    public void Desk_and_Agenda_group_and_print_a_task_due_on_the_organizations_calendar()
+    {
+        var pages = Path.Combine(WebRoot(), "Components", "Pages");
+        var desk = File.ReadAllText(Path.Combine(pages, "DeskPage.razor"));
+        desk.Should().Contain("DayValues.DayOf(d, TimeDisp.Zone, OrgZone.Current)");
+        desk.Should().Contain("TimeDisp.BriefDue(due, now, OrgZone.Current)");
+        var agenda = File.ReadAllText(Path.Combine(pages, "AgendaPage.razor"));
+        agenda.Should().Contain("TimeDisp.Zone, OrgZone.Current)");
+        agenda.Should().NotContain("TimeDisp.Short(d)");
+    }
+
     // ToString("u"), and a date written with a time ("yyyy-MM-dd HH:mm", "yyyy-MM-dd h:mm tt").
     [GeneratedRegex("""ToString\("u"\)|yyyy-MM-dd[ ,]+h""", RegexOptions.IgnoreCase)]
     private static partial Regex RawStamp();
