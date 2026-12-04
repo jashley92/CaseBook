@@ -8,8 +8,8 @@ namespace IncidentManager.Web.BackgroundJobs;
 /// Periodically re-hashes evidence at rest and raises the F-17 drift alarm (SIEM/critical log + email +
 /// in-app banner) when stored bytes no longer match their recorded SHA-256. Runs at startup, then once in every
 /// <c>Integrity:EvidenceVerify:IntervalHours</c> interval (counted from midnight UTC). PROD-53: each run re-hashes one
-/// share of the files, so that every file is checked at least once in <c>Integrity:EvidenceVerify:PassDays</c> days and a
-/// large store isn't read end to end every run. Gated by <c>Integrity:EvidenceVerify:Enabled</c> (off by default).
+/// share of the files (the first after start-up checks them all), so that every file is checked at least once in
+/// <c>Integrity:EvidenceVerify:PassDays</c> days and a large store isn't read end to end every run. Gated by <c>Integrity:EvidenceVerify:Enabled</c> (off by default).
 ///
 /// Singleton hosted service; <see cref="EvidenceIntegrityVerifier"/> is scoped, so a new scope is created
 /// per cycle. Mirrors <see cref="IntegritySealHostedService"/>.
@@ -100,7 +100,9 @@ public sealed class EvidenceIntegrityHostedService : BackgroundService
             using var scope = _scopeFactory.CreateScope();
             var verifier = scope.ServiceProvider.GetRequiredService<EvidenceIntegrityVerifier>();
 
-            var shares = EvidenceIntegrityVerifier.Shares(options.PassDays, interval);
+            // The drift found in other shares is held in memory only: the first scheduled run after start-up checks every
+            // file, or a known drift would read clean until its share came round again (up to PassDays).
+            var shares = !manual && _lastSlot is null ? 1 : EvidenceIntegrityVerifier.Shares(options.PassDays, interval);
             var share = (int)(slot % shares);
             var result = await verifier.VerifyAndTrackAsync(share, shares, ct);
             if (!manual) _lastSlot = slot;
