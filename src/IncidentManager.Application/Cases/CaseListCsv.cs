@@ -37,7 +37,7 @@ public static class CaseListCsv
 
     /// <summary>The file. The label functions give the names the list shows (configured taxonomy and severity labels);
     /// <paramref name="sla"/> the SLA word the list shows for a row, or blank where it shows none. CAP-36: <paramref name="team"/>
-    /// names a case's team (blank for none), in the last column.</summary>
+    /// names a case's team (blank for none), after the times; then whether containment was recorded as not needed.</summary>
     public static string Build(IReadOnlyList<CaseListItem> items, DateTimeOffset generatedAtUtc, bool truncated,
         Func<Classification?, string> classification, Func<CasePhase, string> phase, Func<Severity, string> severity,
         Func<CaseListItem, string> sla, Func<Guid?, string>? team = null)
@@ -51,7 +51,7 @@ public static class CaseListCsv
         if (truncated) sb.Append(cut);
 
         sb.Append("case_number,title,classification,phase,severity,sla,owner,other_assignees,origin,restricted,legal_referral,")
-          .Append("legal_hold,exercise,opened_utc,detected_utc,contained_utc,resolved_utc,closed_utc,reported_utc,team\r\n");
+          .Append("legal_hold,exercise,opened_utc,detected_utc,contained_utc,resolved_utc,closed_utc,reported_utc,team,containment_not_needed\r\n");
         foreach (var c in items)
         {
             sb.Append(Escape(c.CaseNumber)).Append(',')
@@ -69,11 +69,14 @@ public static class CaseListCsv
               .Append(YesNo(c.IsExercise)).Append(',')
               .Append(Time(c.CreatedAtUtc)).Append(',')
               .Append(Time(c.DetectedAtUtc)).Append(',')
-              .Append(Time(c.ContainedAtUtc)).Append(',')
+              // Skipping containment as not needed stamps ContainedAtUtc with the decision time; that is no containment
+              // (as the case report, Program figures and SLA read it), so the time is blank and the last column says why.
+              .Append(Time(c.ContainmentNotNeeded ? null : c.ContainedAtUtc)).Append(',')
               .Append(Time(c.ResolvedAtUtc)).Append(',')
               .Append(Time(c.ClosedAtUtc)).Append(',')
               .Append(Time(c.ReportedAtUtc)).Append(',')
-              .Append(Escape(c.TeamId is null ? "" : team?.Invoke(c.TeamId) ?? "")).Append("\r\n");   // CAP-36
+              .Append(Escape(c.TeamId is null ? "" : team?.Invoke(c.TeamId) ?? "")).Append(',')   // CAP-36
+              .Append(YesNo(c.ContainmentNotNeeded)).Append("\r\n");
         }
         if (truncated) sb.Append(cut);   // CAP-03: at the end too, where a reader scrolling down meets it
         return sb.ToString();
