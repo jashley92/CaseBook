@@ -1323,6 +1323,9 @@ public sealed class CaseImportService
     /// entities are de-duplicated, future-dated timeline entries are flagged and excluded, and empty rows are
     /// dropped. Pure — used directly by unit tests.
     /// </summary>
+    /// <summary>12:00 UTC on the calendar date as written (in the time's own offset), how a stated date is stored.</summary>
+    private static DateTimeOffset WrittenDate(DateTimeOffset t) => StepTiming.DateAnchor(DateOnly.FromDateTime(t.DateTime));
+
     public static CaseImportPreview BuildPreviewCore(CaseImportDocument doc, DateTimeOffset nowUtc)
     {
         var p = new CaseImportPreview { TargetKind = CaseImportTargetKind.NewCase };
@@ -1384,8 +1387,8 @@ public sealed class CaseImportService
                 }
                 else if (row.Precision == TimePrecision.Window)
                 {
-                    if (t.OccurredUntilUtc is { } until && StepTiming.DateAnchor(until) > StepTiming.DateAnchor(t.OccurredAtUtc!.Value))
-                        row.OccurredUntilUtc = until;
+                    if (t.OccurredUntilUtc is { } until && WrittenDate(until) > WrittenDate(t.OccurredAtUtc!.Value))
+                        row.OccurredUntilUtc = WrittenDate(until);
                     else
                     {
                         row.Precision = TimePrecision.Day;
@@ -1399,7 +1402,8 @@ public sealed class CaseImportService
             }
             else if (t.OccurredAtUtc is { } occ)
             {
-                row.OccurredAtUtc = occ;
+                // A stated date is the one written, in the offset it was read in; its UTC date is a day early east of UTC.
+                row.OccurredAtUtc = row.Precision is TimePrecision.Day or TimePrecision.OnOrBefore or TimePrecision.Window ? WrittenDate(occ) : occ;
                 if (occ > nowUtc)
                 {
                     row.Include = false;

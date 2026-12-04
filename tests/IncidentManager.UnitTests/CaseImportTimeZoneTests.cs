@@ -146,4 +146,39 @@ public sealed class CaseImportTimeZoneTests
     {
         CaseImportService.Parse(Doc("2026-07-14T09:05:00Z")).Document!.Target!.NewCase!.Exercise.Should().BeTrue();
     }
+    // Imported date-only steps read east of UTC kept the instant of local midnight, whose UTC date is the day before,
+    // so the step landed a day early. The date is the one written, in the zone it was read in.
+    private static string DateStep(string occurred, string? until = null) => $$"""
+        {
+          "format": "casebook-case-import", "schemaVersion": 1,
+          "target": { "newCase": { "title": "Date test", "severity": "Medium" } },
+          "timeline": [ { "occurredAt": "{{occurred}}", "kind": "Event", "type": "Other", "description": "x",
+                          "timePrecision": "{{(until is null ? "Day" : "Window")}}"{{(until is null ? "" : $", \"occurredUntil\": \"{until}\"")}} } ]
+        }
+        """;
+
+    private static readonly DateTimeOffset Later = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData("2026-09-08")]
+    [InlineData("2026-09-08T00:00:00")]
+    public void A_date_without_an_offset_read_east_of_utc_keeps_its_date(string occurred)
+    {
+        var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var row = CaseImportService.BuildPreviewCore(CaseImportService.Parse(DateStep(occurred), berlin).Document!, Later).Timeline.Single();
+
+        row.Precision.Should().Be(IncidentManager.Domain.Enums.TimePrecision.Day);
+        row.OccurredAtUtc.Should().Be(new DateTimeOffset(2026, 9, 8, 12, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void A_date_with_a_positive_offset_keeps_its_date_and_a_windows_last_date_too()
+    {
+        var row = CaseImportService.BuildPreviewCore(
+            CaseImportService.Parse(DateStep("2026-09-08T00:00:00+02:00", "2026-09-10T00:00:00+02:00")).Document!, Later).Timeline.Single();
+
+        row.Precision.Should().Be(IncidentManager.Domain.Enums.TimePrecision.Window);
+        row.OccurredAtUtc.Should().Be(new DateTimeOffset(2026, 9, 8, 12, 0, 0, TimeSpan.Zero));
+        row.OccurredUntilUtc.Should().Be(new DateTimeOffset(2026, 9, 10, 12, 0, 0, TimeSpan.Zero));
+    }
 }
