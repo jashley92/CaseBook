@@ -48,6 +48,8 @@ builder.Services.AddScoped<IncidentManager.Web.Realtime.CircuitTransportTracker>
 builder.Services.AddSingleton<IncidentManager.Web.Security.SignInProtocols>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>(
     sp => sp.GetRequiredService<IncidentManager.Web.Realtime.CircuitTransportTracker>());
+// CAP-45: how long each event on an open page takes, for Diagnostics' "How fast it's been"; a slow one is logged (5904).
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, IncidentManager.Web.Ops.PageTimingCircuitHandler>();
 
 // --- Data Protection ---
 // The keyring protects antiforgery tokens and Blazor Server circuit state. By default it is ephemeral
@@ -680,6 +682,8 @@ app.UseStatusCodePages(context =>
     return Task.CompletedTask;
 });
 
+// CAP-45: every request timed by its route for Diagnostics; a slow one is logged (5903). First, so it times the rest.
+app.UseMiddleware<IncidentManager.Web.Ops.RequestTimingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseStaticFiles();
 app.UseAuthentication();

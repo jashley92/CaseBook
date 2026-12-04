@@ -117,6 +117,42 @@ for i in 1 2; do dotnet test tests/IncidentManager.UnitTests --no-build -- xUnit
 CPU, but with ~15 running at once it's a few seconds of a 1 m 45 s run, not worth moving ~100 test classes onto a
 shared template. Measure again if the suite's time grows.
 
+### The query budget
+
+Timings are too noisy to fail a PR on, but the regressions that matter have signatures that don't vary: a query or a
+save per row, a read of a whole table to show a page of it. `QueryBudget/QueryBudgetTests.Hot_paths_stay_within_their_query_budget`
+(CAP-46) measures those on every change, in the `build-test` job's `dotnet test`. It seeds a fixed set of cases
+(`QueryBudget/Seed.cs`: 60 cases with entries, notes, tasks, indicators and a colleague's audit trail, written through
+the audit chain) on in-memory SQLite and a fixed clock, then runs each hot page's service calls as the page makes them
+and counts, through `QueryBudget/QueryCounter.cs` (an EF Core command and save interceptor):
+
+| Number | What it counts | What grows it |
+|---|---|---|
+| `roundTrips` | Every command sent: queries, scalars, a save's batches, `ExecuteUpdate`/`ExecuteDelete` | A query per row |
+| `saves` | `SaveChanges` calls | A save per row |
+| `rowsWritten` | Entries each save wrote, plus rows an `ExecuteUpdate`, `ExecuteDelete` or raw statement changed | Writing on a read path |
+| `rowsRead` | Rows read back through each reader (a save's own batches left out) | An unbounded read, paging in memory |
+
+The pages are the Desk (`Desk`), opening a case (`Case.Open`, and `Case.Reopen` past the access log's window), Find
+(`Find(word)`, `Find(in:notes)`, `Find(indicator)`) and the Cases list (`Cases.List` as the page opens, then closed
+too, a search, and mine). Each is compared with `tests/IncidentManager.IntegrationTests/Golden/query-budget.json`. A
+number may go over by a tenth, and at least by one round trip or save or ten rows (`QueryBudgetTests.Allowance`),
+before the test fails, naming each page and number that grew. A number that fell well below its budget is noted in
+the test's output, so the budget can be tightened. It counts, never times, so it's the same on every run and machine;
+keep it that way (a hot read that takes the system's time rather than `IClock` would make it drift with the calendar).
+
+To accept a deliberate change (a query that earns its place, data a page now needs), rewrite the budget, review the
+diff and commit it with the change, saying why in the PR:
+
+```bash
+CASEBOOK_UPDATE_BUDGET=1 dotnet test tests/IncidentManager.IntegrationTests -c Release --filter "FullyQualifiedName~QueryBudgetTests"
+git diff tests/IncidentManager.IntegrationTests/Golden/query-budget.json
+```
+
+The reviewer sees the numbers that moved in that diff. A new hot page is added to `QueryBudgetTests.MeasureAsync` and
+gets its budget the same way: until it has one, the test fails naming it. The budget is SQLite's only: SQL Server
+batches saves differently and isn't measured.
+
 ### Upgrade-path test
 
 `tools/upgrade-test/upgrade-path.sh <from-tag> [<to-ref>]` installs an old release into a fresh SQL Server
@@ -139,7 +175,7 @@ Run it from Git Bash on Windows (`MSYS_NO_PATHCONV=1` may be needed for the dock
 
 | Job | Step | Guards against |
 |---|---|---|
-| `build-test` | `dotnet build -c Release`, `dotnet test` | Regressions (SQLite) |
+| `build-test` | `dotnet build -c Release`, `dotnet test` | Regressions (SQLite), and the hot paths' query budget ([above](#the-query-budget)) |
 | | SonarQube Cloud analysis (main and PRs, when `SONAR_TOKEN` is set), waiting for the quality gate | A red quality gate (fails the build) |
 | | `tools/ci/check-migrations-immutable.sh` | Editing, deleting, renaming or squashing a migration that shipped in a `v*` tag |
 | | `tools/ci/check-asset-versions.sh <base>` | A changed script, stylesheet or component stylesheet (`*.razor.css`) whose `?v=` in `App.razor` didn't change, so browsers keep the cached copy; or a line `App.razor` loaded at the base dropped (by a merge, say). Run it locally with no argument to check work in progress against `origin/main` |
@@ -165,7 +201,10 @@ the newest code commit before a release-notes tag, and a docs commit pushed afte
 none of these is refused: one that isn't on `main`, or one whose CI on `main` failed before Sonar or was cancelled by
 a newer push. Tag a commit whose CI on `main` passed, with the release notes already in. Without `SONAR_TOKEN` (a fork) the check warns and is skipped. The job then
 re-checks migration immutability, publishes the app and builds `casebook-<tag>.zip` (`app/`, `deploy/`,
-`migrations-sqlserver.txt`, `VERSION.txt`) with a `.sha256`, then creates the GitHub release.
+`migrations-sqlserver.txt`, `VERSION.txt`) with a `.sha256`, signs it with the `RELEASE_SIGNING_KEY` secret (failing
+without it, or when the key isn't pinned in `deploy/lib/CaseBookReleaseKeys.ps1`), checks the signed bundle with
+`deploy/Test-CaseBookBundle.ps1 -Offline`, then creates the GitHub release with the zip, `.sha256` and `.sig`
+([releasing.md](releasing.md)).
 
 To check a commit by hand: `SONAR_TOKEN=... SONAR_WAIT_SECONDS=0 bash tools/ci/check-sonar-quality-gate.sh <sha>`.
 

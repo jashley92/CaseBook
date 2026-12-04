@@ -69,7 +69,7 @@
                      @onclick="() => PickTacticHeader(col.Tactic)" @onkeydown="async e => { if (TacticPickable && IsActivate(e)) await PickTacticHeader(col.Tactic); }">
                     <span class="bi @Ui.TacticGlyph(col.Tactic)" aria-hidden="true"></span>
                     <span class="atkm-colname">@Ui.Label(col.Tactic)</span>
-                    @if (selN > 0) { <span class="atkm-colcount" aria-label="@selN selected">@selN</span> }
+                    @if (selN > 0) { <span class="atkm-colcount">@selN<span class="visually-hidden"> selected</span></span> }
                 </div>
                 <div class="atkm-cells">
                     @foreach (var shown in rows)

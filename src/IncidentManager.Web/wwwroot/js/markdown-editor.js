@@ -218,6 +218,13 @@
             });
             mde._seed = seedOf(initial, saved);
             instances[id] = mde;
+            // The editor types into CodeMirror's own hidden textarea, not the one the page labelled: it takes that one's
+            // name (its aria-label, else its <label>'s words), so a screen reader names the field (WCAG 1.3.1, 4.1.2).
+            try {
+                const name = el.getAttribute('aria-label') || (el.labels && el.labels[0] ? el.labels[0].textContent.replace(/\s+/g, ' ').trim() : '');
+                if (name) mde.codemirror.getInputField().setAttribute('aria-label', name);
+            } catch (e) { /* naming is an enhancement */ }
+
             if (Array.isArray(opts)) opts = { mentions: opts };
             if (opts && Array.isArray(opts.mentions)) mde._mentionCandidates = opts.mentions;
             try { attachAutocomplete(mde, buildTriggers(opts)); } catch (e) { /* autocomplete is an enhancement */ }

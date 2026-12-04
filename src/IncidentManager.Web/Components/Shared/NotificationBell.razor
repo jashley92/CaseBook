@@ -94,9 +94,18 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
+    // Focus goes back to the bell when the panel closes (by Escape, the backdrop or a choice), not to the page.
+    private bool _shownOpen;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_open != _shownOpen)
+        {
+            _shownOpen = _open;
+            await JS.StopAsync(_open ? "imModal.opened" : "imModal.closed", "bell");
+        }
         if (!firstRender) return;
+
 
         _seenIso = await JS.InvokeAsync<string?>("imActivity.getSeen");
         if (string.IsNullOrEmpty(_seenIso))

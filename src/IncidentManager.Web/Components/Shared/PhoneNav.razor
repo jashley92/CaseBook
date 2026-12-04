@@ -12,7 +12,11 @@
 }
 @if (deskOnly)
 {
-    <p class="im-phone-deskonly im-phone-deskonly-page">This is done at a desk. You can look, but the layout needs a wider screen to work well.</p>
+    @* In a landmark, like everything on the page; it sits outside <main>, under the top bar. *@
+    <aside aria-label="On a phone">
+        <p class="im-phone-deskonly im-phone-deskonly-page">This is done at a desk. You can look, but the layout needs a wider screen to work well.</p>
+    </aside>
+
 }
 @if (!onCase)
 {
