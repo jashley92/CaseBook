@@ -206,7 +206,7 @@ else
                                     }
                                     @foreach (var x in Model.ActionItems)
                                     {
-                                        <tr><td>@x.Title</td><td>@x.Owner</td><td>@(x.DueAtUtc?.ToString("u"))</td><td>@x.StatusLine</td><td>@x.Result</td></tr>
+                                        <tr><td>@x.Title</td><td>@x.Owner</td><td>@x.Due</td><td>@x.StatusLine</td><td>@x.Result</td></tr>
                                     }
                                 </tbody>
                             </table>

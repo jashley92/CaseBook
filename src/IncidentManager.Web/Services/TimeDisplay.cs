@@ -99,6 +99,10 @@ public sealed class TimeDisplay
     /// <summary>The active zone label at the current moment (e.g. "UTC", "UTC-04:00") — for column headers.</summary>
     public string Label => OffsetLabel(ToZone(DateTimeOffset.UtcNow).Offset);
 
+    /// <summary>The active zone label in force at <paramref name="ts"/>, for a header over times from one stretch
+    /// (a timeline day) that may sit on the other side of a DST change from today.</summary>
+    public string LabelAt(DateTimeOffset ts) => OffsetLabel(ToZone(ts).Offset);
+
     /// <summary>
     /// The viewer's detected local-zone offset label at the current moment (e.g. "UTC-04:00"), independent of
     /// the active display mode — so the "Local" option in the display toggle can be labelled even while UTC is
@@ -160,6 +164,14 @@ public sealed class TimeDisplay
         var days = Math.Abs((z.Date - n.Date).TotalDays);
         if (days < 6) return z.ToString("ddd " + Hm, Inv);
         return z.Year == n.Year ? z.ToString("ddd d MMM", Inv) : z.ToString("d MMM yyyy", Inv);
+    }
+
+    /// <summary>WF-64: <see cref="Brief"/> for a due: a due picked without a time (23:59 on the organization's calendar)
+    /// reads as its day there ("Fri 4 Dec"), not as a time on the next day in the viewer's zone.</summary>
+    public string BriefDue(DateTimeOffset ts, DateTimeOffset nowUtc, TimeZoneInfo organization)
+    {
+        if (Components.Pages.Workspace.DayValues.FromUtc(ts, Zone, organization) is not (var d, null)) return Brief(ts, nowUtc);
+        return d.Year == ToZone(nowUtc).Year ? d.ToString("ddd d MMM", Inv) : d.ToString(DayPattern, Inv);
     }
 
     /// <summary>Calendar date in the active zone (no time), for due dates and month labels.</summary>

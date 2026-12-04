@@ -126,4 +126,35 @@ public class KeptTimeTests
         d.MaterialityDecidedOn = new DateTime(2026, 11, 1, 1, 31, 0);
         d.DecidedOnUtc(NewYork).Should().Be(WallClock.ToUtc(new DateTime(2026, 11, 1, 1, 31, 0), NewYork));
     }
+
+    // A "Not material" call reversed to "Material" is a new call: dated from the old one, it started the notification
+    // clock at the earlier call. Switching back to the stored call offers its own time again.
+    [Fact]
+    public void Reversing_a_materiality_call_dates_the_new_call_from_now_not_the_old_one()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 15, 20, 37, TimeSpan.Zero);
+        var d = new CaseActionDraft();
+        d.PrefillMateriality(IncidentManager.Domain.Enums.MaterialityStatus.NotMaterial, Recorded, now, NewYork);
+        d.DecidedOnUtc(NewYork).Should().Be(Recorded, "re-saving the stored call keeps its time");
+
+        d.MaterialityStatus = IncidentManager.Domain.Enums.MaterialityStatus.Material;
+        d.MaterialityPicked();
+        d.DecidedOnUtc(NewYork).Should().Be(new DateTimeOffset(2026, 12, 4, 15, 20, 0, TimeSpan.Zero));
+
+        d.MaterialityStatus = IncidentManager.Domain.Enums.MaterialityStatus.NotMaterial;
+        d.MaterialityPicked();
+        d.DecidedOnUtc(NewYork).Should().Be(Recorded);
+    }
+
+    [Fact]
+    public void A_materiality_time_typed_before_the_call_is_changed_is_kept()
+    {
+        var now = new DateTimeOffset(2026, 12, 4, 15, 20, 0, TimeSpan.Zero);
+        var d = new CaseActionDraft();
+        d.PrefillMateriality(IncidentManager.Domain.Enums.MaterialityStatus.NotMaterial, Recorded, now, NewYork);
+        d.MaterialityDecidedOn = new DateTime(2026, 12, 1, 9, 0, 0);
+        d.MaterialityStatus = IncidentManager.Domain.Enums.MaterialityStatus.Material;
+        d.MaterialityPicked();
+        d.MaterialityDecidedOn.Should().Be(new DateTime(2026, 12, 1, 9, 0, 0));
+    }
 }

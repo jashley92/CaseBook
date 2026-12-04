@@ -91,6 +91,29 @@ public class ReportLayoutTests
     }
 
     [Fact]
+    public void A_bare_date_task_due_prints_as_the_day_picked_and_a_timed_due_in_UTC(/* WF-36 */)
+    {
+        // The model carries a due in the organization's zone (OrgDay): a bare date picked as 15 Oct in New York is
+        // 23:59 -04:00. Formatted with "u" it read 2026-10-16 03:59:00Z, a day late.
+        var ny = System.TimeSpan.FromHours(-4);
+        var model = new CaseReportModel
+        {
+            Sections = [ReportSection.Recommendations], CaseNumber = "2026-10", Title = "t", Classification = "Incident", Phase = "Triage",
+            Severity = "Low", Origin = "Internal detection", Summary = "s",
+            ActionItems =
+            [
+                new ReportActionItemRow("Rotate keys", "Ivy", new System.DateTimeOffset(2026, 10, 15, 23, 59, 0, ny), "Open"),
+                new ReportActionItemRow("Call vendor", "Ivy", new System.DateTimeOffset(2026, 10, 15, 14, 30, 0, ny), "Open"),
+            ],
+            GeneratedBy = "tester", GeneratedAtUtc = System.DateTimeOffset.UnixEpoch, ContentHash = new string('a', 64),
+        };
+
+        var xml = WordXml(new ReportGenerator().GenerateWord(model));
+        xml.Should().Contain(">2026-10-15<").And.NotContain("2026-10-16 03:59");
+        xml.Should().Contain("2026-10-15 18:30:00Z", "a due with a time still prints its UTC instant");
+    }
+
+    [Fact]
     public void A_bang_prefix_hides_a_section_but_keeps_its_position()
     {
         var parsed = ReportLayout.Parse("Summary,!BusinessImpact,EventTimeline");

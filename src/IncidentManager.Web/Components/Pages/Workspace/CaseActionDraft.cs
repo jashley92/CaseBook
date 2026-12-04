@@ -86,6 +86,41 @@ public sealed class CaseActionDraft
         var recorded = MaterialityDecidedOnRecorded;
         return WallClock.Kept(wall, recorded is { } r ? WallClock.ToWall(r, zone) : null, recorded, zone);
     }
+    /// <summary>
+    /// Fills the picker and the decision time from the stored determination: a fresh one defaults to "Under review" (the
+    /// picker doesn't offer Undetermined). BUG-07: a date and time in the viewer's zone; a new determination defaults to
+    /// now. BUG-227: so does one still under review, whose call hasn't been made yet: an older time kept from then would
+    /// date the decision (and start the notification clock) from when the review began.
+    /// </summary>
+    public void PrefillMateriality(MaterialityStatus stored, DateTimeOffset? decidedOnUtc, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var isCall = stored is MaterialityStatus.Material or MaterialityStatus.NotMaterial;
+        MaterialityStatus = stored == MaterialityStatus.Undetermined ? MaterialityStatus.UnderReview : stored;
+        _materialityCall = isCall ? stored : null;
+        _materialityNow = WallClock.ToMinute(WallClock.ToWall(now, zone));
+        _materialityCallOn = isCall && decidedOnUtc is { } d ? WallClock.ToMinute(WallClock.ToWall(d, zone)) : null;
+        MaterialityDecidedOn = _materialityCallOn ?? _materialityNow;
+        MaterialityDecidedOnRecorded = isCall ? decidedOnUtc : null;
+    }
+
+    /// <summary>
+    /// The picker changed. A reversed call (Not material to Material, or back) is a new call: the stored call's time,
+    /// left as shown, would date it (and start the notification clock) from the earlier call, so it's offered now
+    /// instead; picking the stored call again offers its own time back. A time the analyst typed is left alone.
+    /// </summary>
+    public void MaterialityPicked()
+    {
+        if (_materialityCallOn is not { } callOn) return;
+        if (MaterialityStatus == _materialityCall)
+        {
+            if (MaterialityDecidedOn == _materialityNow) MaterialityDecidedOn = callOn;
+        }
+        else if (MaterialityDecidedOn == callOn) MaterialityDecidedOn = _materialityNow;
+    }
+
+    private MaterialityStatus? _materialityCall;
+    private DateTime? _materialityCallOn, _materialityNow;
+
     public string? MaterialityRationale { get; set; }
     public string? MaterialityBaseline { get; set; }
 

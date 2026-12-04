@@ -186,6 +186,10 @@ public sealed class CaseImportActionItem
     public DateTimeOffset? DueAt { get; set; }
     /// <summary>Deprecated name for <see cref="DueAt"/>; the one the importer reads after <c>CaseImportService.Parse</c>.</summary>
     public DateTimeOffset? DueAtUtc { get; set; }
+    /// <summary>The date when the due was written as a bare date (no time), set by <c>CaseImportService.Parse</c>: due at
+    /// the end of that day on the organization's calendar, as the UI stores a bare date (WF-64).</summary>
+    [JsonIgnore]
+    public DateOnly? DueDay { get; set; }
 }
 
 /// <summary>Serialization contract for the import document (matches the PROD-32 prompt's schema).</summary>

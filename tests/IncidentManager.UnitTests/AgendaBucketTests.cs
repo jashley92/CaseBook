@@ -36,4 +36,18 @@ public class AgendaBucketTests
         AgendaService.Bucket(Now.AddMinutes(-1), Now, Eastern).Should().Be(AgendaBucketKind.Overdue);
         AgendaService.Bucket(null, Now, Eastern).Should().Be(AgendaBucketKind.NoDueDate);
     }
+
+    // WF-64: a due picked as a bare date is 23:59 on the organization's calendar. Banded by the viewer's UTC display, a
+    // New York organization's "due 10 Sep" (stored 03:59 UTC on the 11th) fell in This week; it is due today.
+    [Fact]
+    public void A_bare_date_due_is_banded_by_the_day_it_stands_for()
+    {
+        var dueTenth = new DateTimeOffset(2026, 9, 11, 3, 59, 0, TimeSpan.Zero);       // 23:59 EDT on the 10th
+        var now = new DateTimeOffset(2026, 9, 10, 12, 0, 0, TimeSpan.Zero);
+        AgendaService.Bucket(dueTenth, now, TimeZoneInfo.Utc, Eastern).Should().Be(AgendaBucketKind.Today);
+        AgendaService.Bucket(dueTenth.AddDays(7), now, TimeZoneInfo.Utc, Eastern).Should().Be(AgendaBucketKind.Later);
+
+        var timed = new DateTimeOffset(2026, 9, 11, 3, 0, 0, TimeSpan.Zero);           // a due with a time keeps the viewer's day
+        AgendaService.Bucket(timed, now, TimeZoneInfo.Utc, Eastern).Should().Be(AgendaBucketKind.ThisWeek);
+    }
 }

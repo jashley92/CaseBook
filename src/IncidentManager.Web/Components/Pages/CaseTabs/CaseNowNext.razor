@@ -7,6 +7,7 @@
 @inject CaseService Cases
 @inject IClock Clock
 @inject TimeDisplay TimeDisp
+@inject IncidentManager.Application.Abstractions.IOrganizationTimeZone OrgZone
 @inject ToastService Toasts
 @inject UnsavedEdits Edits
 @inject IncidentManager.Application.Abstractions.IUserDirectory Users
@@ -151,7 +152,7 @@
                             @if (t.Status == ActionItemStatus.Blocked) { <span class="im-nn-blocked">Blocked</span> }
                             @if (t.DueAtUtc is { } due)
                             {
-                                <span class="@(late ? "im-nn-late" : "")" title="@TimeDisp.Long(due)">@(late ? "overdue · " : "")@TimeDisp.Brief(due, now)</span>
+                                <span class="@(late ? "im-nn-late" : "")" title="@TimeDisp.Long(due)">@(late ? "overdue · " : "")@TimeDisp.BriefDue(due, now, OrgZone.Current)</span> @* WF-64: a bare-date due is the organization's day, as on the Tasks tab *@
                             }
                         </div>
                         @if (_done.IsOpenFor(t.Id))

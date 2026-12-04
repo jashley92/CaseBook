@@ -167,7 +167,7 @@
                                 <a href="cases/@t.CaseId?tab=Tasks" class="@(done ? "text-decoration-line-through" : "")">@Mark(t.Title)</a>
                                 <div class="im-find-sub">
                                     @(t.Owner is null ? "Unassigned" : Users.DisplayFor(t.Owner))
-                                    @if (t.DueAtUtc is { } due) { <span class="@(due < now && !done ? "text-danger" : "")"> · due @TimeDisp.Brief(due, now)</span> }
+                                    @if (t.DueAtUtc is { } due) { <span class="@(due < now && !done ? "text-danger" : "")"> · due @TimeDisp.BriefDue(due, now, OrgZone.Current)</span> }@* WF-64: the organization's day for a bare-date due *@
                                     · @(t.Status == ActionItemStatus.InProgress ? "In progress" : t.Status.ToString()) · <span class="im-casenum">@t.CaseNumber</span>
                                 </div>
                             </li>

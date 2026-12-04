@@ -156,7 +156,7 @@ public sealed partial class ReportGenerator : IReportGenerator
                 body.AppendChild(P("Tasks recorded on the case, with their status.", italic: true, size: 18));
                 body.AppendChild(WordTable(
                     ["Task", "Owner", "Due (UTC)", "Status", "Result"],
-                    m.ActionItems.Select(x => new[] { x.Title, x.Owner ?? "", x.DueAtUtc?.ToString("u") ?? "", x.StatusLine, x.Result ?? "" })));
+                    m.ActionItems.Select(x => new[] { x.Title, x.Owner ?? "", x.Due, x.StatusLine, x.Result ?? "" })));
                 break;
 
             case ReportSection.Outcome:

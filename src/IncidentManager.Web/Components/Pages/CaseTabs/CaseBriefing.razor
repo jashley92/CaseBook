@@ -3,6 +3,7 @@
    team. It writes nothing: the brief is edited in its card ("Open the brief"), the rest where it's recorded. *@
 @inject IClock Clock
 @inject TimeDisplay TimeDisp
+@inject IncidentManager.Application.Abstractions.IOrganizationTimeZone OrgZone
 @inject IJSRuntime JS
 @inject ToastService Toasts
 @inject ISeverityLabels SevLabels
@@ -121,7 +122,7 @@
                                 <span class="im-bf-sub">
                                     @(string.IsNullOrWhiteSpace(t.Owner) ? "Unassigned" : Users.DisplayFor(t.Owner))@if (t.DueAtUtc is { } due)
                                     {
-                                        <text> · </text><span class="@(t.IsOverdue(now) ? "im-bf-late" : "")" title="@TimeDisp.Long(due)">@(t.IsOverdue(now) ? "overdue, was due " : "")@TimeDisp.Brief(due, now)</span>@if (LateForNotice(t) is { } late) { <text> · </text><span class="im-bf-late">@late</span> }
+                                        <text> · </text><span class="@(t.IsOverdue(now) ? "im-bf-late" : "")" title="@TimeDisp.Long(due)">@(t.IsOverdue(now) ? "overdue, was due " : "")@TimeDisp.BriefDue(due, now, OrgZone.Current)</span>@* WF-64: the organization's day for a bare-date due *@@if (LateForNotice(t) is { } late) { <text> · </text><span class="im-bf-late">@late</span> }
                                     }
                                 </span>
                             </li>

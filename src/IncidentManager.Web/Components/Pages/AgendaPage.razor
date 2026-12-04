@@ -5,6 +5,7 @@
 @inject AgendaService Svc
 @inject IClock Clock
 @inject TimeDisplay TimeDisp
+@inject IncidentManager.Application.Abstractions.IOrganizationTimeZone OrgZone
 @inject IncidentManager.Application.Abstractions.IUserDirectory Users
 @inject IncidentManager.Application.Abstractions.ICurrentUser Me
 @inject IncidentManager.Web.Services.ToastService Toasts
@@ -139,11 +140,11 @@
     }
 
     // Today / this week follow the zone the viewer's timestamps are shown in (UTC, or their local zone), so the
-    // groups agree with the times on each row.
+    // groups agree with the times on each row. WF-64: a bare-date due is its day on the organization's calendar.
     private async Task Load()
     {
         var seq = ++_loadSeq;
-        var board = await Svc.GetBoardAsync(string.IsNullOrEmpty(_owner) ? null : _owner, TimeDisp.Zone);
+        var board = await Svc.GetBoardAsync(string.IsNullOrEmpty(_owner) ? null : _owner, TimeDisp.Zone, OrgZone.Current);
         if (seq != _loadSeq) return;   // the newest load wins
         _board = board;
     }
@@ -179,8 +180,8 @@
         {
             var by = Clock.UtcNow - d;
             var span = by.TotalDays >= 1 ? $"{(int)by.TotalDays}d" : $"{Math.Max(1, (int)by.TotalHours)}h";
-            return @<StatusText Tone="StatusTone.Danger" Title="@($"Due {TimeDisp.Short(d)}")">@span overdue</StatusText>;
+            return @<StatusText Tone="StatusTone.Danger" Title="@($"Due {TimeDisp.Due(d, OrgZone.Current)}")">@span overdue</StatusText>;
         }
-        return @<span class="small">@TimeDisp.Short(d)</span>;
+        return @<span class="small">@TimeDisp.Due(d, OrgZone.Current)</span>;
     }
 }

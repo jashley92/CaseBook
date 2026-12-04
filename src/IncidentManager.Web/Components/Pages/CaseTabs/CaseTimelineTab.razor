@@ -693,7 +693,7 @@ else
     }
     @if (Lanes) { @MiniMap() }
     <ol class="tl @(Lanes ? "tl-lanes" : "")">
-        @{ DateOnly? lastDay = null; DateTimeOffset? lastAt = null; }
+        @{ DateOnly? lastDay = null; string? lastDayZone = null; DateTimeOffset? lastAt = null; }
         @if (Lanes)
         {
             <li class="tl-lanehead" aria-hidden="true"><span>@(IsThirdParty ? "Attack & disclosure" : "Adversary")</span><span></span><span>Response</span></li>
@@ -709,11 +709,14 @@ else
             }
             lastAt = rowApprox ? null : row.At;
             var day = LocalDay(row.At);
-            if (day != lastDay)
+            var dayZone = TimeDisp.LabelAt(row.At);
+            if (day != lastDay || dayZone != lastDayZone)
             {
                 lastDay = day;
+                lastDayZone = dayZone;
                 @* INV-03: a day header, counted from the day the case was detected. *@
-                <li class="tl-day" @key="@($"day-{day}")"><span>@DayLabel(day) · @TimeDisp.Label</span></li>   @* UX-57: the zone once, for the day's entries *@
+                @* The zone in force for these entries, not today's: a DST change within the day starts a second header. *@
+                <li class="tl-day" @key="@($"day-{day}-{dayZone}")"><span>@DayLabel(day) · @dayZone</span></li>   @* UX-57: the zone once, for the day's entries *@
             }
             if (row.Milestone is { } m)
             {

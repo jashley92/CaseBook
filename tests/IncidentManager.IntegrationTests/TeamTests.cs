@@ -210,8 +210,8 @@ public sealed class TeamTests
             id => id is { } t ? names[t] : "");
         var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         lines.Should().HaveCount(3, "the comment, the header and the one visible case");
-        lines[1].Should().EndWith(",team");
-        lines[2].Should().Contain("Beacon on a laptop").And.EndWith(",SOC tier 1");
+        lines[1].Should().EndWith(",team,containment_not_needed");
+        lines[2].Should().Contain("Beacon on a laptop").And.EndWith(",SOC tier 1,no");
         csv.Should().NotContain("insider");
         restricted.Should().NotBeEmpty();
     }
