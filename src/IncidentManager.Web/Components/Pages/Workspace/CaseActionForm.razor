@@ -596,7 +596,7 @@
                     { D.Error = "Enter an override justification for the unmet requirements."; return; }
                     if (t.RationaleError(D.ReclassReason) is { } m1) { D.Error = m1; return; }
                     await Cases.ReclassifyAsync(id, D.NewClass, D.ReclassReason,
-                        t.Attested.Count > 0 ? t.Attested : null, t.Override, t.EffectiveUtc(TimeDisp.Zone));
+                        t.Attested.Count > 0 ? t.Attested : null, t.Override, t.EffectiveUtc(TimeDisp.Zone), D.ReclassFrom);
                     if (!Reopened) D.ReclassReason = "";
                     done = $"Reclassified to {Ui.Label(D.NewClass)}";
                     break;
@@ -753,6 +753,8 @@
             // deliberate re-apply overwrites (mirrors the details/impact editors, FR-06).
             if (D.Name == "legal") D.LegalBaseline = ex.CurrentStamp;
             else if (D.Name == "materiality") D.MaterialityBaseline = ex.CurrentStamp;
+            else if (D.Name == "reclass")   // the class a colleague just set: Apply again means it, as a lowering if it is one
+                D.ReclassFrom = new(Enum.TryParse<Classification>(ex.CurrentStamp, out var now) ? now : null);
             D.Error = ex.Message + " Your entries weren't saved. Review the current values, then select Apply again to overwrite them, or Cancel to discard yours.";
             await OnStale.InvokeAsync();
         }

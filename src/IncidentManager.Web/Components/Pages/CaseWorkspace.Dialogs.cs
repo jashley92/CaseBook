@@ -52,6 +52,7 @@ public partial class CaseWorkspace
             Classification.Incident => Classification.Breach,
             var c => c.Value,
         };
+        a.ReclassFrom = new(_case.Classification);
         a.NewSeverity = _case.Severity;
         a.NewPhase = _case.Phase;
         a.Transition.Reset(WallClock.ToWall(Clock.UtcNow, TimeDisp.Zone));

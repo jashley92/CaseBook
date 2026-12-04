@@ -1244,7 +1244,7 @@ public sealed class CaseService
 
     public async Task ReclassifyAsync(Guid id, Classification to, string reason,
         IReadOnlySet<Guid>? attestedRequirementIds = null, string? overrideJustification = null,
-        DateTimeOffset? effectiveAtUtc = null, CancellationToken ct = default)
+        DateTimeOffset? effectiveAtUtc = null, ExpectedClassification? expectedFrom = null, CancellationToken ct = default)
     {
         // WF-53: two Complex Events promoted at once draw the same IRP sequence, and the second save hits the unique index.
         // As creation does, try again from a fresh read (the sequence moves on); a case someone else changed is refused
@@ -1254,7 +1254,7 @@ public sealed class CaseService
         {
             try
             {
-                await ReclassifyOnceAsync(id, to, reason, attestedRequirementIds, overrideJustification, effectiveAtUtc, ct);
+                await ReclassifyOnceAsync(id, to, reason, attestedRequirementIds, overrideJustification, effectiveAtUtc, expectedFrom, ct);
                 return;
             }
             catch (DbUpdateException) when (attempt < 5) { }
@@ -1263,11 +1263,16 @@ public sealed class CaseService
 
     private async Task ReclassifyOnceAsync(Guid id, Classification to, string reason,
         IReadOnlySet<Guid>? attestedRequirementIds, string? overrideJustification,
-        DateTimeOffset? effectiveAtUtc, CancellationToken ct)
+        DateTimeOffset? effectiveAtUtc, ExpectedClassification? expectedFrom, CancellationToken ct)
     {
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
         var from = c.Classification;
+        // A sheet opened before a colleague's change (say an escalation to Breach) would otherwise apply its pick to the
+        // case as it is now: its "raise to Incident" becomes a silent lowering from Breach, with no gate. Refuse it.
+        if (expectedFrom is { } seen && seen.Value != from)
+            throw new StaleEditException(ClassificationStamp(from),
+                $"Someone else changed this case's classification to {from switch { null => "Complex Event", Classification.AdverseEvent => "Adverse Event", var v => v.ToString() }} while this was open.");
 
         // Gate only promotions/escalations (up the ladder or off intake) — de-escalations aren't gated. BUG-60: every
         // rung climbed passes its own gate, so a jump to Breach passes the Incident gate too.
@@ -1299,6 +1304,9 @@ public sealed class CaseService
         else if (to != from)   // CAP-06: every other reclassification
             EmitLifecycle(c, (s, a, u) => Security.SecurityEvents.CaseReclassified(s, from, to, a, u));
     }
+
+    /// <summary>The stamp a refused reclassify carries: the class the case has now ("" for a Complex Event).</summary>
+    public static string ClassificationStamp(Classification? c) => c?.ToString() ?? "";
 
     /// <summary>F-18's breach-escalation SIEM event. BUG-100: an exercise's is marked EXERCISE, or not sent when the
     /// organization keeps exercise escalations inside CaseBook.</summary>

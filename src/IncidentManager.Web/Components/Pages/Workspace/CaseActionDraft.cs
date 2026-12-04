@@ -34,6 +34,9 @@ public sealed class CaseActionDraft
     // Reclassify, severity, phase, reopen
     public Classification NewClass { get; set; } = Classification.Incident;
     public string ReclassReason { get; set; } = "";
+    /// <summary>The class the reclassify sheet was opened on, so Apply is refused when a colleague changed it meanwhile
+    /// (a "raise to Incident" picked on an Adverse Event mustn't lower a fresh Breach).</summary>
+    public ExpectedClassification? ReclassFrom { get; set; }
     public CasePhase NewPhase { get; set; } = CasePhase.Triage;
     public string? PhaseReason { get; set; }
     /// <summary>BUG-165: going past Containment without it: true = it was contained (at <see cref="ContainedAt"/>, a wall
