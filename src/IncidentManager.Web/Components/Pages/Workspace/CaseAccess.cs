@@ -15,10 +15,10 @@ public sealed record CaseAccess(
 
     /// <summary>The IC or a cleared role may lift a restriction (mirrors CaseRestrictionPolicy.CanLift).</summary>
     public bool CanLiftRestriction(Case? c) => CanViewAll || CanViewRestricted
-        || (c is not null && string.Equals(c.IncidentCommander, MyId, StringComparison.Ordinal));
+        || (c is not null && Case.SameUser(c.IncidentCommander, MyId));
 
     /// <summary>Whether the user is on the case's team.</summary>
-    public bool IsOnCase(Case c) => c.Assignments.Any(a => string.Equals(a.UserId, MyId, StringComparison.OrdinalIgnoreCase));
+    public bool IsOnCase(Case c) => c.Assignments.Any(a => Case.SameUser(a.UserId, MyId));
 }
 
 /// <summary>RD-27: words the workspace's regions share.</summary>

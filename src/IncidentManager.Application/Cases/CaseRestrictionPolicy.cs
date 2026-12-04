@@ -1,4 +1,5 @@
 using IncidentManager.Application.Abstractions;
+using IncidentManager.Domain.Entities;
 using IncidentManager.Domain.Enums;
 
 namespace IncidentManager.Application.Cases;
@@ -17,12 +18,14 @@ public static class CaseRestrictionPolicy
         user.Has(Permission.ViewAllCases) || user.Has(Permission.ViewRestricted);
 
     /// <summary>Whether the user would still see the case once it's restricted.</summary>
+    /// <remarks>Ids match as the case's team does (<see cref="Case.SameUser"/>): an exact-case match demoted an IC whose
+    /// stored id differed in casing when they restricted their own case.</remarks>
     public static bool KeepsAccess(ICurrentUser user, string? incidentCommander, IEnumerable<string> assigneeIds) =>
         HasClearance(user)
-        || string.Equals(incidentCommander, user.UserId, StringComparison.Ordinal)
-        || assigneeIds.Any(a => string.Equals(a, user.UserId, StringComparison.Ordinal));
+        || Case.SameUser(incidentCommander, user.UserId)
+        || assigneeIds.Any(a => Case.SameUser(a, user.UserId));
 
     /// <summary>Whether the user may lift the restriction (widening who can see the case).</summary>
     public static bool CanLift(ICurrentUser user, string? incidentCommander) =>
-        HasClearance(user) || string.Equals(incidentCommander, user.UserId, StringComparison.Ordinal);
+        HasClearance(user) || Case.SameUser(incidentCommander, user.UserId);
 }
