@@ -164,8 +164,10 @@ public sealed class CaseService
         Microsoft.Extensions.Options.IOptionsMonitor<Evidence.EvidenceStorageOptions>? evidenceLimits = null,
         Evidence.EvidencePackageTickets? evidencePackages = null,
         IRelatedExclusionsProvider? relatedExclusions = null,
-        IFullTextSearch? fullText = null)
+        IFullTextSearch? fullText = null,
+        Microsoft.Extensions.Options.IOptionsMonitor<Reporting.ReportingOptions>? reporting = null)
     {
+        _reporting = reporting;
         _relatedExclusions = relatedExclusions;
         _fullText = fullText;
         _evidencePackages = evidencePackages;
@@ -193,6 +195,7 @@ public sealed class CaseService
     }
 
     private readonly IEvidenceStore? _evidenceStore;   // WF-31
+    private readonly Microsoft.Extensions.Options.IOptionsMonitor<Reporting.ReportingOptions>? _reporting;   // the default TLP an unmarked indicator goes out at
     private readonly Microsoft.Extensions.Options.IOptionsMonitor<Evidence.EvidenceStorageOptions>? _evidenceLimits;   // PROD-55
     private readonly Evidence.EvidencePackageTickets? _evidencePackages;   // CAP-12
     private readonly IRelatedExclusionsProvider? _relatedExclusions;   // CAP-28 exclusions; the shipped defaults without one
@@ -2942,12 +2945,15 @@ public sealed class CaseService
             var c = await LoadTrackedAsync(db, id, ct);
             var now = _clock.UtcNow;
             var added = new List<CaseEntity>();
+            var defaultTlp = (_reporting?.CurrentValue ?? new Reporting.ReportingOptions()).EffectiveDefaultTlp;
             foreach (var i in batch)
             {
                 var before = c.FindEntity(i.Type, i.Value)?.Disposition;
                 var existed = before is not null;
                 var entity = c.AddEntity(i.Type, i.Value, i.Label, i.Disposition, i.Description, i.Source, _user.UserId, now, promotedReason);
-                if (i.Tlp is { } tlp && (!existed || entity.Tlp is not { } had || had < tlp))
+                // An indicator with no marking of its own goes out at the default (AMBER), so an import's marking only
+                // raises that: a CLEAR import of an unmarked indicator used to lower it to CLEAR in the feeds and exports.
+                if (i.Tlp is { } tlp && (!existed || (entity.Tlp ?? defaultTlp) < tlp))
                     c.SetEntityTlp(entity.Id, tlp, _user.UserId, now);
                 results.Add(new EntityAddResult(entity.Id, existed, entity.Disposition, entity.Label,
                     before is { } was && was != entity.Disposition));
