@@ -99,6 +99,10 @@ public sealed class TimeDisplay
     /// <summary>The active zone label at the current moment (e.g. "UTC", "UTC-04:00") — for column headers.</summary>
     public string Label => OffsetLabel(ToZone(DateTimeOffset.UtcNow).Offset);
 
+    /// <summary>The active zone label in force at <paramref name="ts"/>, for a header over times from one stretch
+    /// (a timeline day) that may sit on the other side of a DST change from today.</summary>
+    public string LabelAt(DateTimeOffset ts) => OffsetLabel(ToZone(ts).Offset);
+
     /// <summary>
     /// The viewer's detected local-zone offset label at the current moment (e.g. "UTC-04:00"), independent of
     /// the active display mode — so the "Local" option in the display toggle can be labelled even while UTC is

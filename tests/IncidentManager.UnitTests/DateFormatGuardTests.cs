@@ -66,6 +66,19 @@ public sealed partial class DateFormatGuardTests
         page.Should().Contain("First seen (UTC)").And.Contain("TimeDisplay.Utc(r.FirstSeenUtc)").And.Contain("TimeDisplay.Utc(r.LastSeenUtc)");
     }
 
+    // The case timeline's day headers named today's offset (TimeDisp.Label) over entries printed at their own offset
+    // (TimeDisp.Stamp), so in Local mode a day from the other side of a DST change read an hour off. Each header now
+    // names the offset of the entries under it, and a DST change within a day starts a second header.
+    [Fact]
+    public void Case_timeline_day_headers_name_their_own_entries_offset()
+    {
+        var tab = File.ReadAllText(Path.Combine(WebRoot(), "Components", "Pages", "CaseTabs", "CaseTimelineTab.razor"));
+        var header = tab.Split('\n').Single(l => l.Contains("class=\"tl-day\""));
+        tab.Should().Contain("var dayZone = TimeDisp.LabelAt(row.At);");
+        header.Should().Contain("@dayZone");
+        header.Should().NotContain("TimeDisp.Label");
+    }
+
     // ToString("u"), and a date written with a time ("yyyy-MM-dd HH:mm", "yyyy-MM-dd h:mm tt").
     [GeneratedRegex("""ToString\("u"\)|yyyy-MM-dd[ ,]+h""", RegexOptions.IgnoreCase)]
     private static partial Regex RawStamp();

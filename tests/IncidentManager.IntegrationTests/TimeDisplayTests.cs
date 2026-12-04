@@ -180,4 +180,15 @@ public class TimeDisplayTests
         TimeDisplay.UtcDay(Instant).Should().Be("17 Aug 2026");
         t.Stamp(Instant).Should().Be("16 Aug 2026, 7:33 PM", "a column header names the zone once");
     }
+
+    // The case timeline's day headers: the offset in force at the instant, not today's.
+    [Fact]
+    public void LabelAt_names_the_offset_in_force_at_the_instant()
+    {
+        var t = new TimeDisplay();
+        t.LabelAt(Instant).Should().Be("UTC");
+        t.Configure("America/New_York", TimeDisplayMode.Local);
+        t.LabelAt(new DateTimeOffset(2026, 7, 1, 14, 0, 0, TimeSpan.Zero)).Should().Be("UTC-04:00");
+        t.LabelAt(new DateTimeOffset(2026, 1, 15, 14, 0, 0, TimeSpan.Zero)).Should().Be("UTC-05:00");
+    }
 }
