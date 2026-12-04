@@ -41,9 +41,16 @@ public sealed class CaseRemovalTests
     private sealed class Store : IEvidenceStore, IReportStore
     {
         public List<string> Purged { get; } = [];
+        /// <summary>Files held open elsewhere: deleting them fails, as File.Delete does on a sharing violation.</summary>
+        public HashSet<string> Locked { get; } = [];
         public Task<StoredEvidence> SaveAsync(Guid caseId, Stream content, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Stream> OpenReadAsync(string storagePath, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task PurgeAsync(string storagePath, CancellationToken ct = default) { Purged.Add(storagePath); return Task.CompletedTask; }
+        public Task PurgeAsync(string storagePath, CancellationToken ct = default)
+        {
+            if (Locked.Contains(storagePath)) throw new IOException($"The process cannot access the file '{storagePath}'.");
+            Purged.Add(storagePath);
+            return Task.CompletedTask;
+        }
         Task<StoredReport> IReportStore.SaveAsync(Guid caseId, string fileName, byte[] content, CancellationToken ct) => throw new NotSupportedException();
         public Task DeleteAsync(string storagePath, CancellationToken ct = default) { Purged.Add(storagePath); return Task.CompletedTask; }
     }
@@ -237,5 +244,42 @@ public sealed class CaseRemovalTests
         (await Removal(database).PurgeDueAsync()).Should().Be(1);
         await using (var check = database.NewContext())
             (await check.Cases.IgnoreQueryFilters().SingleAsync(x => x.Id == s.Bad)).IsPurged.Should().BeTrue();
+    }
+    /// <summary>The nightly purge kept no note of a file it couldn't delete: the run said it succeeded, the record said
+    /// purged, and the bytes stayed in the store for good. Now the run fails with the file named, the file stays on the
+    /// record (withdrawn, not purged), and the next run deletes it and purges it then.</summary>
+    [Theory, MemberData(nameof(Providers))]
+    public async Task The_nightly_purge_reports_a_file_it_could_not_delete_and_retries_it(string provider)
+    {
+        using var database = Open(provider);
+        var s = await SeedAsync(database);
+        await Removal(database).RemoveAsync(s.Bad, s.BadNumber, "Imported twice");
+        _clock.UtcNow = _clock.UtcNow.AddDays(31);
+        _store.Locked.Add("bad/dupe.eml");
+
+        await Removal(database).Invoking(r => r.PurgeDueAsync()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*bad/dupe.eml*");
+        await using (var db = database.NewContext())
+        {
+            (await db.Cases.IgnoreQueryFilters().SingleAsync(x => x.Id == s.Bad)).IsPurged.Should().BeTrue("the rest of it went");
+            var file = await db.Evidence.IgnoreQueryFilters().SingleAsync(e => e.CaseId == s.Bad);
+            file.PurgedAtUtc.Should().BeNull("its bytes are still in the store");
+            file.IsWithdrawn.Should().BeTrue();
+        }
+        _store.Purged.Should().BeEmpty();
+
+        _store.Locked.Clear();
+        (await Removal(database).PurgeDueAsync()).Should().Be(1, "the next run takes up the file left over");
+        _store.Purged.Should().Equal("bad/dupe.eml");
+        await using (var db = database.NewContext())
+        {
+            var file = await db.Evidence.IgnoreQueryFilters().Include(e => e.CustodyEvents).SingleAsync(e => e.CaseId == s.Bad);
+            file.PurgedAtUtc.Should().NotBeNull();
+            file.CustodyEvents.Count(c => c.Action == Evidence.WithdrawnAction).Should().Be(1);
+            file.CustodyEvents.Count(c => c.Action == Evidence.PurgedAction).Should().Be(1);
+            var chain = await db.AuditLog.AsNoTracking().OrderBy(a => a.Sequence).ToListAsync();
+            (await RowIntegrityVerifier.VerifyAsync(db, _hasher, chain)).Should().BeNull();
+        }
+        (await Removal(database).PurgeDueAsync()).Should().Be(0, "nothing is left to do");
     }
 }
