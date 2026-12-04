@@ -290,7 +290,7 @@ public sealed class EvidenceService
             using var db = _factory.CreateDbContext();
             if (s.EvidenceId is { } done)
                 return await db.Evidence.AsNoTracking().FirstAsync(e => e.Id == done, ct);
-            if (s.Ended) throw new InvalidOperationException("That upload was canceled. Start it again.");
+            if (s.Ended) throw new InvalidOperationException(s.EndedBecause ?? "That upload was canceled. Start it again.");
             if (s.Committed != s.Size)
                 throw new InvalidOperationException($"The upload is missing parts: {s.Committed:N0} of {s.Size:N0} bytes arrived.");
             var collection = await CheckCanUploadAsync(db, s.CaseId, s.FileName, s.Description, s.Collected, ct);
@@ -316,7 +316,18 @@ public sealed class EvidenceService
             var stored = await _store.CommitIncomingAsync(s.Incoming, s.CaseId, sha, s.Size, ct);
             s.Ended = true;   // the parts are now the stored file: abandoning must not touch them
             s.Release();
-            var evidence = await RecordAsync(db, s.CaseId, s.FileName, s.ContentType, s.Description, collection, stored, ct);
+            Domain.Entities.Evidence evidence;
+            try
+            {
+                evidence = await RecordAsync(db, s.CaseId, s.FileName, s.ContentType, s.Description, collection, stored, ct);
+            }
+            catch (Exception ex)
+            {
+                // The record failed and its bytes were discarded (BUG-206): the browser's retry of the finish must hear that,
+                // not that the upload was canceled.
+                s.EndedBecause = ex is ArgumentException ? ex.Message : "The file couldn't be recorded, so it wasn't kept. Upload it again.";
+                throw;
+            }
             s.EvidenceId = evidence.Id;
             s.LastActivity = _clock.UtcNow;
             return evidence;

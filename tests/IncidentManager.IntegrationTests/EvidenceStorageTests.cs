@@ -454,6 +454,51 @@ public sealed class EvidenceStorageTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task A_finish_whose_record_fails_to_save_says_so_when_retried_not_that_it_was_canceled(string provider)
+    {
+        var failing = new FailingEvidenceSave();
+        var database = TestDatabase.Open(provider, failing, new AuditChainInterceptor(_hasher, _user, _clock, new CaseChangeNotifier()));
+        using var _ = database;
+        Guid caseId;
+        await using (var ctx = database.NewContext())
+        {
+            await DevDataSeeder.SeedAsync(ctx, _clock);
+            caseId = (await ctx.Cases.FirstAsync(c => c.CaseNumber == "2026-01_Phishing_Wave")).Id;
+        }
+        var svc = Service(database, Files());
+        var bytes = Random(Part + 10);
+        var started = await svc.BeginUploadAsync(caseId, "c.bin", "", bytes.Length, null);
+        await SendAllAsync(svc, started, bytes);
+
+        failing.Fail = true;
+        var complete = () => svc.CompleteUploadAsync(started.Id);
+        await complete.Should().ThrowAsync<DbUpdateException>();
+        StoredFiles().Should().BeEmpty("bytes without a record are discarded (BUG-206)");
+        failing.Fail = false;
+
+        // The browser retries a failed finish: it must hear the record wasn't saved, not that the analyst canceled.
+        var again = () => svc.CompleteUploadAsync(started.Id);
+        (await again.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().NotContain("canceled").And.Contain("couldn't be recorded");
+    }
+
+    // Refuses the save that would record a new piece of evidence, as a database that's down at that moment would.
+    private sealed class FailingEvidenceSave : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public bool Fail;
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Fail && eventData.Context!.ChangeTracker.Entries<Evidence>().Any(e => e.State == EntityState.Added))
+                throw new DbUpdateException("The database is down.");
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task Only_its_owner_can_touch_an_upload_and_a_withdrawn_permission_or_lowered_limit_stops_it(string provider)
     {
         var (database, caseId) = await OpenAsync(provider);
