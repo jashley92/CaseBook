@@ -773,6 +773,8 @@ public sealed class EvidenceKeyringTests : IDisposable
     {
         // The row was recorded as encrypted before the swap; a download holding the plain file open refuses the swap, and the
         // row must not be left saying encrypted over a plain file (unreadable, and a false tamper alarm on the re-check).
+        // Windows refuses a move over a file another stream has open and Linux doesn't, so the refusal is stood in by the
+        // swap itself, on every platform: it throws as Windows does while the download is open.
         await using (var ctx = _database.NewContext()) await DevDataSeeder.SeedAsync(ctx, _clock);
         Guid caseId;
         await using (var ctx = _database.NewContext()) caseId = (await ctx.Cases.FirstAsync()).Id;
@@ -794,13 +796,29 @@ public sealed class EvidenceKeyringTests : IDisposable
         var ring = Ring(On(server, RecoveryCer(recovery)));
         await ring.LoadAsync();
         var status = new EvidenceConversionStatus();
+        var downloading = false;
+        var atSwap = new List<bool?>();   // how the row said the file is stored when each swap was tried
         var conversion = new EvidenceConversion(Scopes(), ring, Options.Create(new EvidenceStoreOptions { RootPath = Evidence }),
-            Options.Create(new ReportOutputOptions { RootPath = Reports }), new IncidentManager.Application.Integrity.EvidenceFileGate(), status);
+            Options.Create(new ReportOutputOptions { RootPath = Reports }), new IncidentManager.Application.Integrity.EvidenceFileGate(), status)
+        {
+            SwapIn = (temp, path) =>
+            {
+                using (var ctx = _database.NewContext())
+                    atSwap.Add(ctx.Evidence.IgnoreQueryFilters().Single(e => e.Id == row.Id).StoredEncrypted);
+                if (downloading) throw new IOException("The process cannot access the file because it is being used by another process.");
+                File.Move(temp, path, overwrite: true);
+            },
+        };
 
         var store = new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }), ring);
         await using (await store.OpenReadAsync(stored.StoragePath, false))   // a download in progress
+        {
+            downloading = true;
             (await conversion.RunAsync(100)).Should().Be(0);
+            downloading = false;
+        }
         status.Busy.Should().Be(1);
+        atSwap.Should().Equal([true], "the row is recorded as encrypted before the swap is tried");
         bool? flag;
         await using (var ctx = _database.NewContext())
             flag = (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == row.Id)).StoredEncrypted;
@@ -808,6 +826,7 @@ public sealed class EvidenceKeyringTests : IDisposable
         (await ReadAll(await store.OpenReadAsync(stored.StoragePath, flag))).Should().Equal("being downloaded"u8.ToArray());
 
         (await conversion.RunAsync(100)).Should().Be(1, "the download is over");
+        atSwap.Should().Equal([true, true]);
         await using (var ctx = _database.NewContext())
             flag = (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == row.Id)).StoredEncrypted;
         flag.Should().BeTrue();

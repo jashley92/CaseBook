@@ -47,6 +47,10 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
     private readonly string _evidenceRoot = Path.GetFullPath(evidence.Value.RootPath);
     private readonly string _reportRoot = Path.GetFullPath(reports.Value.RootPath);
 
+    /// <summary>Swaps the encrypted copy in over the plain file. A test stands in a swap that's refused (Windows refuses
+    /// one over a file another stream has open; Linux doesn't).</summary>
+    internal Action<string, string> SwapIn { get; init; } = static (temp, path) => File.Move(temp, path, overwrite: true);
+
     private sealed record Item(string Root, string StoragePath, string Sha256, Guid Id, bool IsReport, bool? Encrypted);
 
     /// <summary>Converts up to <paramref name="batch"/> plain files; returns how many it converted (0 when none are left
@@ -188,7 +192,7 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
             }
             if (record is not null && !await record(true)) { TryDelete(temp); return Outcome.Mismatch; }
             markedEncrypted = record is not null;
-            File.Move(temp, path, overwrite: true);
+            SwapIn(temp, path);
             return Outcome.Converted;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
