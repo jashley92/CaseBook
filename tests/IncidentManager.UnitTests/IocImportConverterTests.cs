@@ -217,6 +217,32 @@ public class IocImportConverterTests
     }
 
     [Fact]
+    public void A_csv_row_starting_with_a_brace_is_a_row_not_a_json_object()
+    {
+        // A registry key or mutex GUID in the first column starts its line with '{'; it was read as a pasted JSON object
+        // and refused as broken JSON.
+        var r = IocImportConverter.Convert("value,type\nevil.example,domain\n{4D36E96E-E325-11CE-BFC1-08002BE10318},registrykey\n");
+
+        r.Format.Should().Be(ImportSourceFormat.IocCsv);
+        r.Document!.Entities!.Select(e => e.Value).Should().Equal("evil.example", "{4D36E96E-E325-11CE-BFC1-08002BE10318}");
+
+        IocImportConverter.Convert("# mutexes\n{A1B2C3D4-0000-1111-2222-333344445555}\n").Format.Should().Be(ImportSourceFormat.IocCsv);
+    }
+
+    [Fact]
+    public void A_pasted_answer_whose_first_line_starts_with_a_bracket_is_still_read_for_its_object()
+    {
+        // A chat line such as "[Draft]" before a fenced document skipped the object finder, so the document was read as
+        // an indicator CSV and its JSON lines became indicators.
+        var r = IocImportConverter.Convert(
+            "[Draft] Here is the bundle:\n```json\n{ \"type\": \"bundle\", \"id\": \"bundle--1\", \"objects\": [\n" +
+            "  { \"type\": \"indicator\", \"spec_version\": \"2.1\", \"id\": \"indicator--1\", \"pattern\": \"[domain-name:value = 'evil.example']\", \"pattern_type\": \"stix\" } ] }\n```\n");
+
+        r.Format.Should().Be(ImportSourceFormat.StixBundle);
+        r.Document!.Entities!.Select(e => e.Value).Should().Equal("evil.example");
+    }
+
+    [Fact]
     public void A_header_naming_the_indicator_column_by_its_type_is_a_header(/* BUG-351 */)
     {
         var r = IocImportConverter.Convert("ip,verdict,comment,tlp\r\n198.51.100.7,suspect,seen in wave 2,TLP:AMBER\r\n203.0.113.9,,,\r\n");

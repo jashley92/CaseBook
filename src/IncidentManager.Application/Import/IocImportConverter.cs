@@ -52,9 +52,19 @@ public static partial class IocImportConverter
             return new(ImportSourceFormat.CaseImport, null, "Paste or upload a document first.", []);
 
         var trimmed = text.TrimStart('﻿', ' ', '\t', '\r', '\n');
+        // BUG-274: a JSON list (an indicator export from another tool) isn't a CSV; it was read as one, line by line.
+        // (Only when it parses as one: a headerless CSV can start with a bracketed IPv6 address.)
+        if (trimmed.StartsWith('[') && IsJsonList(trimmed))
+            return new(ImportSourceFormat.CaseImport, null,
+                "This is a JSON list, which CaseBook doesn't import. Use a CaseBook case-import document, a STIX 2.1 bundle, or an indicator CSV.", []);
+
         // CAP-41: an AI tool's answer may come in a code fence or after a line of chat, so the object is read where it is,
-        // and a fault is placed in the text as pasted. A JSON list is left to BUG-274's check below.
-        var (start, end) = trimmed.StartsWith('[') ? (-1, -1) : PastedJson.Find(text);
+        // and a fault is placed in the text as pasted. (A chat line may start with '[', as "[Draft] Here is...": only a
+        // list that parses is kept from the finder; skipping on the bracket alone read the document as an indicator CSV.)
+        var (start, end) = PastedJson.Find(text);
+        // A brace after other lines that opens no object (a GUID registry key or mutex as a CSV's first cell) is a CSV row,
+        // not an object after chat: it was refused as broken JSON.
+        if (start >= 0 && !trimmed.StartsWith('{') && !OpensObject(text, start)) start = -1;
         if (start >= 0)
         {
             JsonDocument json;
@@ -74,13 +84,16 @@ public static partial class IocImportConverter
                 : [];
             return new(ImportSourceFormat.CaseImport, parsed.Document, parsed.Error, notes) { Fault = parsed.Fault };
         }
-        // BUG-274: a JSON list (an indicator export from another tool) isn't a CSV; it was read as one, line by line.
-        // (Only when it parses as one: a headerless CSV can start with a bracketed IPv6 address.)
-        if (trimmed.StartsWith('[') && IsJsonList(trimmed))
-            return new(ImportSourceFormat.CaseImport, null,
-                "This is a JSON list, which CaseBook doesn't import. Use a CaseBook case-import document, a STIX 2.1 bundle, or an indicator CSV.", []);
-
         return FromCsv(trimmed, fileName);
+    }
+
+    // Whether the brace at start is followed (after spaces) by what a JSON object starts with: a name in quotes (curly ones
+    // included, which the fault can repair), a comment, its closing brace, or the end of the line.
+    private static bool OpensObject(string text, int start)
+    {
+        var i = start + 1;
+        while (i < text.Length && text[i] is ' ' or '\t') i++;
+        return i >= text.Length || text[i] is '"' or '\u201C' or '\u201D' or '/' or '}' or '\r' or '\n';
     }
 
     private static IocImportConversion Failed(PastedJsonFault fault) =>

@@ -96,8 +96,14 @@ public sealed class LegalRegisterService
         return rows;
     }
 
-    public static string ToCsv(IReadOnlyList<LegalRegisterRow> rows, DateTimeOffset generatedAtUtc)
+    /// <summary>The register as CSV. <paramref name="labels"/> are the organization's display names (the export passes
+    /// the same ones the register page shows); without them, the built-in names, never the enum names.</summary>
+    public static string ToCsv(IReadOnlyList<LegalRegisterRow> rows, DateTimeOffset generatedAtUtc, MilestoneLabels? labels = null)
     {
+        labels ??= new MilestoneLabels(
+            c => Admin.TaxonomyCatalog.DefaultLabel("Classification", c?.ToString() ?? "ComplexEvent"),
+            s => s.ToString(), p => Admin.TaxonomyCatalog.DefaultLabel("CasePhase", p.ToString()),
+            m => m switch { MaterialityStatus.UnderReview => "Under review", MaterialityStatus.NotMaterial => "Not material", _ => m.ToString() });
         var inv = CultureInfo.InvariantCulture;
         static string T(DateTimeOffset? t) => t?.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
         var sb = new StringBuilder();
@@ -111,9 +117,9 @@ public sealed class LegalRegisterService
         {
             string[] f =
             [
-                r.CaseNumber, r.Title, r.Classification?.ToString() ?? "ComplexEvent", r.Severity.ToString(), r.Phase.ToString(),
+                r.CaseNumber, r.Title, labels.Classification(r.Classification), labels.Severity(r.Severity), labels.Phase(r.Phase),
                 T(r.OpenedAtUtc), T(r.ReferredAtUtc), r.ReferredBy ?? "", r.LegalContact ?? "", r.RelevanceNote ?? "",
-                r.LegalHold ? "Yes" : "No", r.Materiality.ToString(), r.MaterialityDecisionMaker ?? "", T(r.MaterialityDecidedOnUtc),
+                r.LegalHold ? "Yes" : "No", labels.Materiality(r.Materiality), r.MaterialityDecisionMaker ?? "", T(r.MaterialityDecidedOnUtc),
                 r.AffectedIndividuals?.ToString(inv) ?? "", r.AffectedJurisdictions ?? "", T(r.ReportedAtUtc),
                 r.DeadlineJurisdiction ?? "", T(r.DeadlineDueAtUtc), r.DeadlineState ?? "", r.NoticeReferences ?? "", r.OutsideParties ?? "",
                 r.NotificationStanding ?? "",   // CAP-38

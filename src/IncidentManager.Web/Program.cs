@@ -908,10 +908,13 @@ app.MapGet("/export/metrics.csv", async (
 app.MapGet("/export/legal-register.csv", async (
     IncidentManager.Application.Compliance.LegalRegisterService register,
     IncidentManager.Application.Access.IAccessLogService access,
-    IClock clock, CancellationToken ct) =>
+    ISeverityLabels severityLabels, IClock clock, CancellationToken ct) =>
 {
     var rows = await register.BuildAsync(ct);
-    var csv = IncidentManager.Application.Compliance.LegalRegisterService.ToCsv(rows, clock.UtcNow);
+    // The organization's labels, as the register page shows them, not the enum names.
+    var labels = new IncidentManager.Application.Cases.MilestoneLabels(IncidentManager.Web.Components.Shared.Ui.Label,
+        severityLabels.For, IncidentManager.Web.Components.Shared.Ui.Label, IncidentManager.Web.Components.Shared.Ui.Label);
+    var csv = IncidentManager.Application.Compliance.LegalRegisterService.ToCsv(rows, clock.UtcNow, labels);
     var fileName = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"legal-obligations-register-{clock.UtcNow.UtcDateTime:yyyyMMdd-HHmm}.csv");
     await access.RecordArtifactAsync(IncidentManager.Domain.Enums.AccessType.Export, null, fileName, null, ct);
     return Results.File(ExcelCsv(csv), "text/csv", fileName);
@@ -929,9 +932,9 @@ app.MapGet("/export/program-report.csv", async (
     if (IncidentManager.Application.Dashboards.ProgramPeriod.TryCreate(year, quarter) is not { } period)
         return Results.BadRequest("Unknown quarter.");
     var report = await program.BuildAsync(period, exercises ?? false, ct);
+    // The organization's classification labels, as the program report page shows them, not the built-in names.
     var csv = IncidentManager.Application.Dashboards.ProgramReportService.ToCsv(report,
-        c => c switch { null => "Complex Event", IncidentManager.Domain.Enums.Classification.AdverseEvent => "Adverse Event", var x => x.ToString()! },
-        sevLabels.For);
+        IncidentManager.Web.Components.Shared.Ui.Label, sevLabels.For);
     var fileName = $"program-report-{period.Year}-Q{period.Quarter}.csv";
     await access.RecordArtifactAsync(IncidentManager.Domain.Enums.AccessType.Export, null, fileName, null, ct);
     return Results.File(ExcelCsv(csv), "text/csv", fileName);
