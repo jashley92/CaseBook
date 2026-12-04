@@ -5,6 +5,7 @@ using IncidentManager.Application.Reporting;
 using IncidentManager.Domain.Entities;
 using IncidentManager.Domain.Enums;
 using IncidentManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -99,6 +100,30 @@ public sealed class IocFeedPullTests(ITestOutputHelper output) : IDisposable
         delta.Since.Should().Be(T0.AddDays(5));
         (await Feed(_feed).GetFeedAsync(T0.AddDays(20))).Rows.Should().BeEmpty();
         (await Feed(_feed).GetFeedAsync(null)).Rows.Should().HaveCount(3);
+    }
+
+    [Theory, MemberData(nameof(TestDatabase.Providers), MemberType = typeof(TestDatabase))]
+    public async Task An_indicator_that_comes_into_view_without_an_edit_is_in_the_next_delta(string provider)
+    {
+        // Lifting a restriction, or putting the token's owner on the case, brings its old indicators into the feed though
+        // none of them changed: the delta has them as of then, so a scheduled pull blocks them without a full pull.
+        _db = TestDatabase.Open(provider);
+        var lifted = Add(1, restricted: true, entities: Ioc("198.51.100.50", created: T0));
+        var joined = Add(2, restricted: true, entities: Ioc("198.51.100.51", created: T0));
+        Add(3, entities: Ioc("198.51.100.52", created: T0));   // in view all along and unchanged: not in the delta
+
+        (await Feed(_feed).GetFeedAsync(T0.AddDays(5))).Rows.Should().BeEmpty();
+        await using (var db = NewContext())
+        {
+            var a = await db.Cases.FindAsync(lifted.Id);
+            a!.LiftRestriction("ic1", T0.AddDays(10));
+            var b = await db.Cases.Include(c => c.Assignments).SingleAsync(c => c.Id == joined.Id);
+            b.Assign(_feed.UserId, "Firewall", CaseAssignmentRole.Analyst, "ic1", T0.AddDays(10));
+            await db.SaveChangesAsync();
+        }
+
+        (await Feed(_feed).GetFeedAsync(T0.AddDays(5))).Rows.Select(r => r.Value).Should().BeEquivalentTo("198.51.100.50", "198.51.100.51");
+        (await Feed(_feed).GetFeedAsync(T0.AddDays(20))).Rows.Should().BeEmpty();
     }
 
     [Theory, MemberData(nameof(TestDatabase.Providers), MemberType = typeof(TestDatabase))]

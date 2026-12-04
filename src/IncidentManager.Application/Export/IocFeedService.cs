@@ -79,7 +79,8 @@ public sealed class IocFeedService
 
     /// <summary>
     /// CAP-09: the feed, with <paramref name="since"/> narrowing it to the indicators with an occurrence added or changed
-    /// (a verdict, a marking, an edit) at or after that time: a delta for a scheduled pull. A delta can't say what left the
+    /// (a verdict, a marking, an edit) or its case changed (which is how one comes into view: a restriction lifted, a removed
+    /// case restored, the caller put on the case) at or after that time: a delta for a scheduled pull. A delta can't say what left the
     /// feed (an indicator removed or cleared, or its case restricted or made an exercise since), so a consumer takes a full
     /// pull now and then. CAP-09 review: <paramref name="since"/> picks which indicators are in the delta, never what they
     /// say: each one's marking, cases and first/last seen are over all its visible occurrences, so a delta never downgrades a
@@ -97,11 +98,15 @@ public sealed class IocFeedService
         // dedupe key as the database folds it (SQL LOWER(), as the E-08/E-23 matchers), so the delta's and the cut's selection
         // and the grouping below agree on what one indicator is.
 #pragma warning disable CA1304, CA1311 // EF Core translates ToLower() to SQL; the invariant overload doesn't translate.
+        // An occurrence's change is its case's too when that is later: lifting a restriction, restoring a removed case or
+        // putting the caller on the team brings old indicators into view without editing them, and the delta must carry them.
         var occurrences =
             from e in db.CaseEntities.AsNoTracking()
             where e.Disposition == EntityDisposition.Malicious && IocTypes.Contains(e.Type)
             join c in db.Cases.AsNoTracking().ForUser(_user).ExcludingExercises() on e.CaseId equals c.Id // PROD-43: no drill IOCs in the pushed feed
-            select new { e.Id, e.Type, e.Value, Key = e.Value.ToLower(), e.Source, e.CreatedAtUtc, Changed = e.ModifiedAtUtc ?? e.CreatedAtUtc, c.CaseNumber, e.Tlp };
+            let own = e.ModifiedAtUtc ?? e.CreatedAtUtc
+            select new { e.Id, e.Type, e.Value, Key = e.Value.ToLower(), e.Source, e.CreatedAtUtc,
+                Changed = c.ModifiedAtUtc != null && c.ModifiedAtUtc > own ? c.ModifiedAtUtc.Value : own, c.CaseNumber, e.Tlp };
 #pragma warning restore CA1304, CA1311
         var query = occurrences;
         // CAP-09 review: the delta is every occurrence of an indicator that has one changed since then, not only the changed ones.
