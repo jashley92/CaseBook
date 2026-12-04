@@ -318,7 +318,9 @@ summary { min-height: 1.5rem; }
     --im-z-drawer: 40;           /* a side drawer under the top bar */
     --im-z-error-bar: 1000;      /* Blazor's "something went wrong" bar */
     --im-z-topbar: 1020;
+    --im-z-guide-ring: 1029;     /* the ring round the control a page guide points at */
     --im-z-fab: 1030;            /* a floating button or pill over the page */
+    --im-z-guide: 1030;          /* a page guide's card ("Show me around") */
     --im-z-scrim: 1040;          /* behind a docked panel or a popover */
     --im-z-popover: 1041;
     --im-z-panel: 1045;          /* a docked side panel */

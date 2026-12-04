@@ -14,5 +14,8 @@
   { "class": "code", "reason": "EasyMDE's toolbar button name" },
   { "class": "link", "reason": "EasyMDE's toolbar button name" },
   { "class": "tag-entity", "reason": "EasyMDE's toolbar button name (markdown-editor.js's tag-an-entity button)" },
-  { "class": "preview", "reason": "EasyMDE's toolbar button name" }
+  { "class": "preview", "reason": "EasyMDE's toolbar button name" },
+  { "class": "desk-needs", "reason": "A hook: the Desk's \"Show me around\" guide points at this card by it (PageGuides.cs, CAP-44)" },
+  { "class": "desk-cases", "reason": "A hook: the Desk's \"Show me around\" guide points at this card by it (PageGuides.cs, CAP-44)" },
+  { "class": "desk-next", "reason": "A hook: the Desk's \"Show me around\" guide points at this card by it (PageGuides.cs, CAP-44)" }
 ]

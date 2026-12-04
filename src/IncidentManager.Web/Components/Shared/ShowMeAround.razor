@@ -1,0 +1,116 @@
+@* CAP-44: "Show me around": a short guide to a page's main controls (PageGuides). Each step rings its control and says one
+   sentence about it, in a small card beside it with Back, Next and Close. Not modal: the page stays usable, and the card
+   takes focus as each step opens so it is read out. Escape closes it from anywhere and focus goes back to this button.
+   guide.js places the card and the ring and keeps them on the control as the page scrolls, resizes or redraws. A step
+   whose control isn't on the page when the guide starts is left out. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@if (_guide is { } g)
+{
+    <button type="button" class="btn btn-sm btn-outline-secondary" aria-haspopup="dialog" aria-expanded="@Ui.Aria(_steps is not null)"
+            title="A short guide to this page's main controls" aria-label="@(Compact ? "Show me around this page" : null)"
+            @onclick="Start" @ref="_opener">
+        <span class="bi bi-signpost-2" aria-hidden="true"></span>@if (!Compact) { <span class="ms-1">Show me around</span> }
+    </button>
+
+    @if (_steps is { Count: > 0 } steps)
+    {
+        var step = steps[_at];
+        <div class="im-guide-ring" aria-hidden="true" @ref="_ring"></div>
+        <div class="im-guide-card" role="dialog" aria-modal="false" aria-labelledby="@_titleId" aria-describedby="@_textId"
+             tabindex="-1" @ref="_card">
+            <div class="im-guide-head">
+                <h2 class="im-guide-title" id="@_titleId">@g.Title</h2>
+                <span class="im-guide-count">@(_at + 1) of @steps.Count</span>
+            </div>
+            <p class="im-guide-text" id="@_textId">@step.Text</p>
+            <div class="im-guide-acts">
+                <button type="button" class="btn btn-sm btn-link px-0 me-auto" @onclick="Close">Close</button>
+                @if (_at > 0)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Back">Back</button>
+                }
+                <button type="button" class="btn btn-sm btn-primary" @onclick="Next">@(_at == steps.Count - 1 ? "Done" : "Next")</button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>The guide's key in <see cref="PageGuides"/>. Nothing is drawn for a key with no guide.</summary>
+    [Parameter, EditorRequired] public string Key { get; set; } = "";
+
+    /// <summary>Just the icon (its name for screen readers), for a crowded header such as the case workspace's.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private PageGuide? _guide;
+    private List<GuideStep>? _steps;
+    private int _at;
+    private bool _placed;   // the current step has been handed to guide.js since it last changed
+    private bool _disposed;
+    private ElementReference _opener, _card, _ring;
+    private DotNetObjectReference<ShowMeAround>? _self;
+    private readonly string _titleId = $"guide-t-{Guid.NewGuid():N}"[..16];
+    private readonly string _textId = $"guide-x-{Guid.NewGuid():N}"[..16];
+
+    protected override void OnParametersSet() => _guide = PageGuides.For(Key);
+
+    private async Task Start()
+    {
+        if (_guide is not { } g || _steps is not null) return;
+        // Only the steps whose control is on the page now: a menu this person can't use, or a section with nothing in it,
+        // isn't pointed at.
+        bool[]? present;
+        try { present = await JS.InvokeAsync<bool[]?>("imGuide.present", g.Steps.Select(s => s.Target).ToArray()); }
+        catch (JSException) { return; }
+        if (_disposed || present is null) return;
+        var steps = g.Steps.Where((_, i) => i < present.Length && present[i]).ToList();
+        if (steps.Count == 0) return;
+        _steps = steps;
+        _at = 0;
+        _placed = false;
+    }
+
+    private async Task Next()
+    {
+        if (_steps is null) return;
+        if (_at >= _steps.Count - 1) { await Close(); return; }
+        _at++;
+        _placed = false;
+    }
+
+    private void Back()
+    {
+        if (_steps is null || _at == 0) return;
+        _at--;
+        _placed = false;
+    }
+
+    /// <summary>Closes the guide (Close, Done or Escape, which guide.js sends) and gives focus back to its button.</summary>
+    [JSInvokable]
+    public async Task Close()
+    {
+        if (_steps is null) return;
+        _steps = null;
+        StateHasChanged();
+        await JS.StopAsync("imGuide.stop", _opener);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_steps is null || _placed || _disposed) return;
+        _placed = true;
+        _self ??= DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("imGuide.show", _card, _ring, _steps[_at].Target, _self); }
+        catch (JSException) { /* the card was taken down meanwhile */ }
+        catch (JSDisconnectedException) { /* the tab has gone */ }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_steps is not null) await JS.StopAsync("imGuide.stop");
+        _self?.Dispose();
+    }
+}

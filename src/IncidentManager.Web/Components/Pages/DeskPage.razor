@@ -21,7 +21,7 @@
 <PageTitle>Desk</PageTitle>
 
 <div class="im-desk">
-    <PageHeader Title="Desk" Subtitle="@($"{CurrentUser.DisplayName} · {TimeDisp.DateOnly(Clock.UtcNow)}")">
+    <PageHeader Title="Desk" Guide="desk" Subtitle="@($"{CurrentUser.DisplayName} · {TimeDisp.DateOnly(Clock.UtcNow)}")">
         <Actions>
             @if (_hasDashboard)
             {
@@ -61,7 +61,7 @@
         <div class="im-desk-grid">
             <div class="im-desk-main">
                 @* UX-52: the Desk's sections are the shared Card (main column) and its Compact form (side rail). *@
-                <Card Title="Needs you" Icon="bi-bell">
+                <Card Title="Needs you" Icon="bi-bell" Class="desk-needs">
                     <Info>@(_desk.Needs.Count == 0 ? "nothing right now" : $"{_desk.Needs.Count} · most consequential first")</Info>
                     <ChildContent>
                     @if (_desk.Needs.Count > 0)
@@ -92,7 +92,7 @@
                     </ChildContent>
                 </Card>
 
-                <Card Title="Your cases" Icon="bi-folder2-open" Flush="@(_desk.Cases.Count > 0)">
+                <Card Title="Your cases" Icon="bi-folder2-open" Class="desk-cases" Flush="@(_desk.Cases.Count > 0)">
                     <Info>@_desk.Cases.Count open</Info>
                     <ChildContent>
                     @if (_desk.Cases.Count == 0)
@@ -144,7 +144,7 @@
                     </ChildContent>
                 </Card>
 
-                <Card Title="Your next" Icon="bi-check2-square">
+                <Card Title="Your next" Icon="bi-check2-square" Class="desk-next">
                     <Info>@_desk.Next.Count open · <a href="account/notifications#calendar">in your calendar</a></Info>
                     <ChildContent>
                     @* PROD-21: add one of your own tasks without opening its case. *@

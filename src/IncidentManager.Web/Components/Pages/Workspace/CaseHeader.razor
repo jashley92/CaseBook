@@ -56,6 +56,8 @@
        right-anchored Actions menu opens into view instead of off the left of the screen. *@
     <div class="im-ch-acts d-flex align-items-center gap-2 ms-auto">
         <CasePresence CaseId="Case.Id" />
+        @* CAP-44: the case workspace's guide; the workspace has no page header to carry it. *@
+        <ShowMeAround Key="case" Compact="true" />
         <button type="button" class="btn btn-sm @(IsPinned ? "btn-warning" : "btn-outline-secondary")"
                 title="@(IsPinned ? "Unpin this case" : "Pin this case for quick access")"
                 aria-pressed="@Ui.Aria(IsPinned)" aria-label="@(IsPinned ? "Unpin this case" : "Pin this case")"

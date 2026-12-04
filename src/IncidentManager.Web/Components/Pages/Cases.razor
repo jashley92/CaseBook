@@ -25,7 +25,7 @@
 
 <PageTitle>Cases</PageTitle>
 
-<PageHeader Title="Cases">
+<PageHeader Title="Cases" Guide="case-list">
     <Actions>
         <div class="im-seg" role="group" aria-label="Case scope">
             <button type="button" class="btn @(_onlyMine ? "active" : "")"
@@ -33,7 +33,7 @@
             <button type="button" class="btn @(!_onlyMine ? "active" : "")"
                     @onclick="() => SetScope(false)" aria-pressed="@Ui.Aria(!_onlyMine)" title="All cases you can see">All</button>
         </div>
-        <button type="button" class="btn btn-sm btn-outline-secondary" aria-expanded="@Ui.Aria(_viewsOpen || _savingView)"
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-guide="cases-views" aria-expanded="@Ui.Aria(_viewsOpen || _savingView)"
                 @onclick="() => _viewsOpen = !_viewsOpen" title="Saved and shared views of this list">
             <span class="bi bi-bookmark-star" aria-hidden="true"></span>
             @(ActiveViewName is { } av ? av : "Views")
