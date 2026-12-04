@@ -865,6 +865,10 @@
             <h6 class="im-cap mt-3" id="diag-jobs">Scheduled jobs</h6>
             <IncidentManager.Web.Components.Shared.ScheduledJobsPanel />
 
+            @* CAP-45: requests, page events and database commands since start-up, and the slowest recent ones. *@
+            <h6 class="im-cap mt-3" id="diag-performance">How fast it's been</h6>
+            <IncidentManager.Web.Components.Shared.PerformancePanel />
+
             <h6 class="im-cap mt-3" id="diag-backup">Backup &amp; restore health</h6>
             @if (_backup is null)
             {
@@ -1229,6 +1233,8 @@
         new("integrity", "Integrity", "Sealing the audit trail, and re-checking stored evidence against its recorded hashes.", ["Integrity"]),
         new("security", "Security & access logging", "Idle sessions, the access review reminder, and what the access log records.", ["Security", "Access logging"]),
         new("search", "Search", "How searches match words: by whole word, or anywhere in the text.", ["Search"]),   // CAP-22 review
+        new("performance", "Performance logging", "When a slow database command or page is logged. How fast CaseBook has been is on Diagnostics.",
+            ["Performance"]),   // CAP-45
         new("updates", "Updates", "Newer CaseBook releases, what's in them, and how to upgrade.", ["Updates"]),   // PROD-49
     ];
 
@@ -1263,7 +1269,7 @@
     [
         new("server", "Server configuration", "Managed in server-side configuration and shown read-only; change these on the host."),
         new("source", "Setting sources", "Where each setting's effective value resolves from right now."),
-        new("diagnostics", "Diagnostics", "Whether CaseBook is healthy: checks, deliveries, scheduled jobs, backups and keys."),
+        new("diagnostics", "Diagnostics", "Whether CaseBook is healthy: checks, deliveries, scheduled jobs, how fast it's been, backups and keys."),
     ];
 
     private static IEnumerable<AdminSection> AllSections => SettingsSections.Concat(SystemSections);

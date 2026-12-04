@@ -71,4 +71,9 @@ public static class SecurityEventIds
 
     // 59xx — Diagnostics
     public const int SiemTest = 5901; // an admin's "Send test event" from Diagnostics, to confirm the collector receives the stream
+    // CAP-45: slow work, logged as a Warning under these ids (the application log, not the stream): a rule on the log
+    // can pin to them. Durations and names only: a command's text without its values, a route or page without its query.
+    public const int SlowDatabaseCommand = 5902; // a database command over Diagnostics:SlowSqlMs
+    public const int SlowRequest = 5903;         // a request over Diagnostics:SlowPageMs, by its route
+    public const int SlowPageEvent = 5904;       // an event on an open page (a click, a keystroke it handles) over Diagnostics:SlowPageMs
 }

@@ -1,0 +1,117 @@
+@* CAP-45: how fast CaseBook has been since it started, on Diagnostics: requests by route, events on open pages by page, and
+   database commands, each with a count, median, 95th percentile and slowest; then the last slow ones. Held in memory by
+   PerformanceMonitor, so a restart starts again. Text only: a route or page has no ids or query string, a command's text
+   no values. *@
+@using IncidentManager.Application.Ops
+@using Microsoft.Extensions.Options
+@inject PerformanceMonitor Monitor
+@inject IOptionsMonitor<PerformanceOptions> Options
+@inject IncidentManager.Web.Services.TimeDisplay TimeDisp
+
+<p class="small text-muted mb-2">
+    Timed in this process since @TimeDisp.Short(Monitor.SinceUtc); a restart starts again. Times are estimates within about
+    40%. A database command over @Threshold(Options.CurrentValue.SlowSqlMs) is logged as a Warning (event id
+    @IncidentManager.Application.Security.SecurityEventIds.SlowDatabaseCommand), and a request or page event over
+    @Threshold(Options.CurrentValue.SlowPageMs) likewise (@IncidentManager.Application.Security.SecurityEventIds.SlowRequest,
+    @IncidentManager.Application.Security.SecurityEventIds.SlowPageEvent): <a href="admin/settings/performance">Performance logging</a>.
+</p>
+<div class="d-flex align-items-center gap-2 mb-2">
+    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="StateHasChanged" aria-label="Refresh how fast it's been">
+        <span class="bi bi-arrow-clockwise" aria-hidden="true"></span> Refresh
+    </button>
+</div>
+<div class="table-responsive">
+    <table class="table table-sm align-middle" aria-label="How fast it's been">
+        <thead>
+            <tr>
+                <th scope="col">What</th>
+                <th scope="col" class="text-end">Count</th>
+                <th scope="col" class="text-end">Median</th>
+                <th scope="col" class="text-end">95%</th>
+                <th scope="col" class="text-end">Slowest</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (kind, label) in Kinds)
+            {
+                var rows = Monitor.Summary(kind, Take);
+                @if (rows.Count == 0)
+                {
+                    <tr><th scope="row">@label</th><td colspan="4" class="small text-muted">None timed yet</td></tr>
+                    continue;
+                }
+                @foreach (var r in rows)
+                {
+                    <tr>
+                        @if (r.Name == PerformanceMonitor.All) { <th scope="row">@label</th> }
+                        else { <th scope="row" class="small fw-normal ps-4"><code>@r.Name</code></th> }
+                        <td class="text-end">@r.Count.ToString("N0")</td>
+                        <td class="text-end text-nowrap">@Ms(r.P50Ms)</td>
+                        <td class="text-end text-nowrap">@Ms(r.P95Ms)</td>
+                        <td class="text-end text-nowrap">@Ms(r.MaxMs)</td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>
+
+@{ var slow = Kinds.SelectMany(k => Monitor.SlowOnes(k.Kind)).OrderByDescending(s => s.AtUtc).Take(PerformanceMonitor.MaxSlow).ToList(); }
+<h3 class="h6 mt-3" id="diag-slow">Slowest recent</h3>
+@if (slow.Count == 0)
+{
+    <p class="small text-muted mb-0">Nothing over its threshold since start-up.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle" aria-labelledby="diag-slow">
+            <thead>
+                <tr><th scope="col">When</th><th scope="col">Kind</th><th scope="col" class="text-end">Took</th><th scope="col">What (no values)</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var s in slow)
+                {
+                    <tr>
+                        <td class="text-nowrap">@TimeDisp.Short(s.AtUtc)</td>
+                        <td class="text-nowrap">@KindLabel(s.Kind)</td>
+                        <td class="text-end text-nowrap">@Ms(s.Ms)</td>
+                        <td class="small">
+                            @if (s.Kind == TimedKind.DbCommand)
+                            {
+                                <details><summary><code>@Short(s.What)</code></summary><pre class="small mb-0 text-wrap">@s.What</pre></details>
+                            }
+                            else { <code>@s.What</code> }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private const int Take = 8;
+
+    private static readonly (TimedKind Kind, string Label)[] Kinds =
+        [(TimedKind.Request, "Requests"), (TimedKind.PageEvent, "Page events"), (TimedKind.DbCommand, "Database commands")];
+
+    private static string KindLabel(TimedKind kind) => kind switch
+    {
+        TimedKind.Request => "Request",
+        TimedKind.PageEvent => "Page event",
+        _ => "Database",
+    };
+
+    private static string Threshold(int ms) => ms > 0 ? $"{ms:N0} ms" : "(off)";
+
+    /// <summary>A duration as the panel shows it: seconds from a second, whole milliseconds from 10, else to a tenth.</summary>
+    public static string Ms(double ms) => ms >= 1000 ? $"{ms / 1000:0.0} s" : ms >= 10 ? $"{ms:N0} ms" : $"{ms:0.#} ms";
+
+    // A command's text on one line, cut, for the summary line; the whole text is under it.
+    private static string Short(string text)
+    {
+        var one = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return IncidentManager.Application.Common.TextFit.Cap(one, 140)!;
+    }
+}

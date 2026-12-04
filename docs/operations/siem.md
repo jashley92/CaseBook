@@ -151,6 +151,9 @@ ids/labels/actions — never case content, affected-individual PII, or before/af
 | 5521 | Governance | **Case removal undone**: a removed case was restored within its undo window (`Retention:RemovedCaseDays`). Warning |
 | 5522 | Governance | **Case purged**: a removed case's content was purged (nightly after the undo window, or an administrator's *Purge now*): what was filed under it, its evidence files' bytes and its reports deleted, its number freed. **High**: gone for good (a stub, the audit trail and the chain of custody stay). Actor `system` for the nightly run |
 | 5901 | Diagnostics | Test event from **Administration → Diagnostics → Send test event**. Safe to ignore; use it to confirm the collector receives the stream |
+| 5902 | Diagnostics | **Slow database command** (CAP-45): a command took longer than `Diagnostics:SlowSqlMs` (1,000 ms by default). **Logged only**: a Warning in the application log (wherever the server's logging sends Warnings), not sent on the stream. Carries the duration and the command's text with its parameters' names, never their values (quoted literals are blanked too) |
+| 5903 | Diagnostics | **Slow request** (CAP-45): a page, download or API call took longer than `Diagnostics:SlowPageMs` (2,000 ms by default). Logged only. Carries the duration, the method and the route template (`/cases/{Id:guid}`), never the path's values or query string |
+| 5904 | Diagnostics | **Slow page event** (CAP-45): a click or keystroke an open page handles took longer than `Diagnostics:SlowPageMs`. Logged only. Carries the duration and the page's path with ids as `{id}` and no query string |
 
 These ids are a **stable contract** — pin SIEM rules to them; they are only ever appended to, never
 renumbered. **5101** fires, with action `ApiTokenRejected`, on an unknown, expired or revoked **API token** (the
