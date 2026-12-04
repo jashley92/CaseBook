@@ -89,7 +89,8 @@ public sealed class LegalRegisterService
                     .Select(p => $"{PartyText.Label(p.Role)}: {p.Name}{(p.Reference is null ? "" : $" ({p.Reference})")}")),
                 NoticeDetailText.Standing(standing,
                     code => dues.FirstOrDefault(x => string.Equals(x.JurisdictionCode, code, StringComparison.OrdinalIgnoreCase))?.DueAtUtc,
-                    t => t.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+                    // Labelled: the register page shows this line beside a deadline in the viewer's zone.
+                    t => t.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC"),
                 standing.IsPartlyReported));
         }
         return rows;

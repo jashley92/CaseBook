@@ -572,6 +572,8 @@ public sealed class PerJurisdictionClockTests : IDisposable
             model.NotificationStanding.Should().Be(NoticeDetailText.Standing(briefing, Utc), $"{state}: the report and the Briefing say the same");
             (row.ReportedAtUtc is not null).Should().Be(fully, $"{state}: the register too");
             row.PartlyReported.Should().Be(briefing.Standing.IsPartlyReported, $"{state}: the register too");
+            // The register's line is shown on screen beside times in the viewer's zone, so its UTC times say "UTC" like the report's.
+            row.NotificationStanding.Should().Be(model.NotificationStanding, $"{state}: the register says it in the same words");
             // CAP-38 review: the report's own "Reported" lines and the timeline's reported milestone agree with its standing.
             model.OutcomeStamps.Any(s => s.StartsWith("Reported to regulators", StringComparison.Ordinal)).Should().Be(fully, $"{state}: the outcome stamp too");
             (ReportTemplateFields.Scalar(model, "case.reported") != "").Should().Be(fully, $"{state}: case.reported too");

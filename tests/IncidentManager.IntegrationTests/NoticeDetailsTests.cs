@@ -244,7 +244,7 @@ public sealed class NoticeDetailsTests : IDisposable
         var csv = LegalRegisterService.ToCsv([row], _clock.UtcNow);
         // CAP-34: outside_parties (empty here), then CAP-38's notification_status, the last column now.
         csv.Should().Contain(",deadline_status,notice_references,outside_parties,notification_status\r\n")
-            .And.Contain(",NY: NYDFS-2026-114,,\"Reported to every regulator in play: NY notified 2026-10-18 12:00, CA notified 2026-10-18 13:00.\"\r\n");
+            .And.Contain(",NY: NYDFS-2026-114,,\"Reported to every regulator in play: NY notified 2026-10-18 12:00 UTC, CA notified 2026-10-18 13:00 UTC.\"\r\n");
     }
 
     private ReportService NewReportService(TestDatabase database) =>
