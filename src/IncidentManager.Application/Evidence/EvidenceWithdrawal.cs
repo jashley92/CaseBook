@@ -25,3 +25,7 @@ public static class EvidenceWithdrawal
 public sealed record WithdrawnEvidenceRow(Guid EvidenceId, Guid CaseId, string CaseNumber, bool LegalHold, string FileName, long SizeBytes,
     string Sha256, string? WithdrawnBy, DateTimeOffset WithdrawnAtUtc, string? WithdrawnReason, DateTimeOffset? ReinstatableUntil,
     bool MovedOut, bool Purgeable);
+
+/// <summary>The administrator's pane: the withdrawn files they're cleared to see, and how many more are on restricted cases
+/// they aren't (BUG-707's rule: Administer alone doesn't clear anyone for restricted matters).</summary>
+public sealed record WithdrawnEvidenceList(IReadOnlyList<WithdrawnEvidenceRow> Rows, int NotClearedCount);

@@ -4271,20 +4271,27 @@ public sealed class CaseService
 
     /// <summary>
     /// The withdrawn files across every case, for the administrator's pane: when each can be reinstated until, or that it
-    /// can be purged. Administer only; purged files aren't listed.
+    /// can be purged. Administer only; purged files aren't listed. Files on restricted cases the administrator isn't
+    /// cleared for are only counted (<see cref="Evidence.WithdrawnEvidenceList.NotClearedCount"/>).
     /// </summary>
-    public async Task<IReadOnlyList<Evidence.WithdrawnEvidenceRow>> ListWithdrawnEvidenceAsync(CancellationToken ct = default)
+    public async Task<Evidence.WithdrawnEvidenceList> ListWithdrawnEvidenceAsync(CancellationToken ct = default)
     {
         if (!_user.Has(Permission.Administer)) throw new ForbiddenException(Permission.Administer, nameof(ListWithdrawnEvidenceAsync));
         using var db = _factory.CreateDbContext();
-        var files = await db.Evidence.AsNoTracking().Include(e => e.CustodyEvents)
+        var all = await db.Evidence.AsNoTracking().Include(e => e.CustodyEvents)
             .Where(e => e.WithdrawnAtUtc != null && e.PurgedAtUtc == null).ToListAsync(ct);
-        var caseIds = files.Select(f => f.CaseId).Distinct().ToList();
-        var cases = await db.Cases.AsNoTracking().IgnoreQueryFilters().Where(c => caseIds.Contains(c.Id))
+        var caseIds = all.Select(f => f.CaseId).Distinct().ToList();
+        // BUG-707 rule: Administer alone doesn't clear anyone for restricted matters, so their files' names, hashes and
+        // reasons are listed only through the administrator's own need-to-know; the rest are counted.
+        var cases = await db.Cases.AsNoTracking().IgnoreQueryFilters().ForUser(_user).Where(c => caseIds.Contains(c.Id))
             .Select(c => new { c.Id, c.CaseNumber, c.LegalHold }).ToDictionaryAsync(c => c.Id, ct);
+        var existing = await db.Cases.AsNoTracking().IgnoreQueryFilters()
+            .Where(c => caseIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct);
+        var notCleared = existing.Where(id => !cases.ContainsKey(id)).ToHashSet();
+        var files = all.Where(f => !notCleared.Contains(f.CaseId)).ToList();
         var window = Evidence.EvidenceWithdrawal.WindowDays(_evidenceLimits?.CurrentValue ?? new());
         var now = _clock.UtcNow;
-        return files.Select(e =>
+        var rows = files.Select(e =>
             {
                 var c = cases.GetValueOrDefault(e.CaseId);
                 return new Evidence.WithdrawnEvidenceRow(e.Id, e.CaseId, c?.CaseNumber ?? "(case not found)", c?.LegalHold ?? false,
@@ -4293,6 +4300,7 @@ public sealed class CaseService
                     Evidence.EvidenceWithdrawal.Purgeable(e, window, now) && !(c?.LegalHold ?? false));
             })
             .OrderBy(r => r.Purgeable ? 0 : 1).ThenBy(r => r.WithdrawnAtUtc).ToList();
+        return new Evidence.WithdrawnEvidenceList(rows, all.Count - files.Count);
     }
 
     /// <summary>

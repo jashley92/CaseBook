@@ -20,7 +20,7 @@
 }
 else if (_rows.Count == 0)
 {
-    <p class="small"><span class="im-badge im-b-ok">None</span> No withdrawn files are waiting.</p>
+    <p class="small"><span class="im-badge im-b-ok">None</span> No withdrawn files are waiting@(_notCleared > 0 ? " that you're cleared to see" : "").</p>
 }
 else
 {
@@ -75,12 +75,18 @@ else
         </table>
     </div>
 }
+@if (_notCleared > 0)
+{
+    @* BUG-707's rule: a restricted case's files are listed only to someone cleared for it; the rest are counted. *@
+    <p class="small text-muted mb-0">@_notCleared more withdrawn file@(_notCleared == 1 ? "" : "s") on restricted cases you aren't cleared for.</p>
+}
 
 @code {
     /// <summary>The reinstate period in force, to say it in words.</summary>
     [Parameter] public int WindowDays { get; set; }
 
     private IReadOnlyList<WithdrawnEvidenceRow>? _rows;
+    private int _notCleared;
     private WithdrawnEvidenceRow? _purging;
     private string? _reason, _error;
     private bool _busy;
@@ -93,10 +99,10 @@ else
     private async Task Load()
     {
         var t = _loads.Begin();
-        IReadOnlyList<WithdrawnEvidenceRow> rows;
-        try { rows = await Cases.ListWithdrawnEvidenceAsync(); }
-        catch (ForbiddenException) { rows = []; }
-        if (_loads.IsCurrent(t)) _rows = rows;   // a newer load (after a purge) took over
+        WithdrawnEvidenceList list;
+        try { list = await Cases.ListWithdrawnEvidenceAsync(); }
+        catch (ForbiddenException) { list = new([], 0); }
+        if (_loads.IsCurrent(t)) (_rows, _notCleared) = (list.Rows, list.NotClearedCount);   // a newer load (after a purge) took over
     }
 
     private void Begin(WithdrawnEvidenceRow r) => (_purging, _reason, _error) = (r, null, null);
