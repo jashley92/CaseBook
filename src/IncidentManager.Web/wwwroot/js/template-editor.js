@@ -170,12 +170,16 @@
     function listFor(el) { return el.id ? document.querySelector('[data-te-list-for="' + el.id + '"]') : null; }
     function statusFor(el) { var editor = scope(el); return editor ? editor.querySelector('[data-te-status]') : null; }
 
+    // aria-expanded only on a combobox (the subject's input): a textarea can't take that role, so the body says it
+    // has a list open through aria-controls and aria-activedescendant alone (axe aria-allowed-attr).
+    function expanded(el, on) { if (el.getAttribute('role') === 'combobox') el.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+
     function close(el) {
         if (!el.__teFound) return;
         var list = listFor(el);
         if (list) { list.hidden = true; list.textContent = ''; }
         el.__teFound = null;
-        el.setAttribute('aria-expanded', 'false');
+        expanded(el, false);
         el.removeAttribute('aria-activedescendant');
         var status = statusFor(el);
         if (status) status.textContent = '';
@@ -226,7 +230,7 @@
         var field = fieldOf(el);
         list.style.left = Math.max(0, Math.min(caret.left, field.clientWidth - list.offsetWidth)) + 'px';
         list.style.top = (caret.top + caret.height + 4) + 'px';
-        el.setAttribute('aria-expanded', 'true');
+        expanded(el, true);
         highlight(el, 0);
         var status = statusFor(el);
         if (status) status.textContent = shown.length === 1 ? '1 token matches. Enter to insert it.'

@@ -64,7 +64,7 @@ else
                         <div data-te data-te-names="@TokenNames(sel)">
                             <div class="position-relative mb-3" data-te-field>
                                 <label class="form-label small mb-0" for="etpl-subject">Subject</label>
-                                <input id="etpl-subject" class="form-control form-control-sm" autocomplete="off"
+                                <input id="etpl-subject" class="form-control form-control-sm" autocomplete="off" role="combobox"
                                        data-te-target aria-autocomplete="list" aria-controls="etpl-subject-list" aria-expanded="false" aria-describedby="etpl-check etpl-type-help"
                                        @bind="_subject" @bind:event="oninput" @bind:after="QueueRefresh" />
                                 <ul id="etpl-subject-list" class="dropdown-menu show" role="listbox" aria-label="Tokens" data-te-list-for="etpl-subject" hidden></ul>
@@ -73,7 +73,7 @@ else
                             <div class="position-relative mb-2" data-te-field>
                                 <label class="form-label small mb-0" for="etpl-body">Body</label>
                                 <textarea id="etpl-body" class="form-control form-control-sm font-monospace" rows="12"
-                                          style="line-height:1.5" data-te-target data-te-default aria-autocomplete="list" aria-controls="etpl-body-list" aria-expanded="false"
+                                          style="line-height:1.5" data-te-target data-te-default aria-autocomplete="list" aria-controls="etpl-body-list"
                                           aria-describedby="etpl-check etpl-type-help" @bind="_body" @bind:event="oninput" @bind:after="QueueRefresh"></textarea>
                                 <ul id="etpl-body-list" class="dropdown-menu show" role="listbox" aria-label="Tokens" data-te-list-for="etpl-body" hidden></ul>
                             </div>
@@ -83,7 +83,7 @@ else
                                 @if (_problems.Count == 0)
                                 {
                                     var used = EmailTemplateCheck.CountTokens(_checkedSubject, _checkedBody);
-                                    <span class="text-success"><span class="bi bi-check2 me-1" aria-hidden="true"></span>@(used == 0 ? "No tokens yet." : used == 1 ? "1 token, and this email fills it." : $"{used} tokens, and this email fills them all.")</span>
+                                    <span class="text-success-emphasis"><span class="bi bi-check2 me-1" aria-hidden="true"></span>@(used == 0 ? "No tokens yet." : used == 1 ? "1 token, and this email fills it." : $"{used} tokens, and this email fills them all.")</span>
                                 }
                                 else
                                 {
