@@ -4,7 +4,7 @@
     position: fixed;
     top: 0;
     left: 0;
-    z-index: 1030;
+    z-index: var(--im-z-guide);
     width: min(22rem, calc(100vw - 1rem));
     padding: var(--im-space-3) var(--im-space-4);
     background: var(--im-surface);
@@ -14,7 +14,7 @@
     box-shadow: var(--im-shadow);
     visibility: hidden;
     opacity: 0;
-    transition: opacity .15s ease-out;
+    transition: opacity var(--im-move-base) var(--im-ease-out);
 }
 
 .im-guide-card.is-placed {
@@ -58,14 +58,15 @@
     gap: var(--im-space-2);
 }
 
-/* The ring: over the page, never taking a click from the control it rings. A short pulse as a step opens, then steady. */
+/* The ring: over the page, never taking a click from the control it rings. A short pulse as a step opens, then steady; under reduced motion
+   (--im-motion) the card simply appears and the ring is steady from the start. */
 .im-guide-ring {
     position: fixed;
     top: 0;
     left: 0;
     width: 0;
     height: 0;
-    z-index: 1029;
+    z-index: var(--im-z-guide-ring);
     pointer-events: none;
     border: 2px solid var(--im-accent-strong);
     border-radius: var(--im-radius);
@@ -75,18 +76,13 @@
 
 .im-guide-ring.is-placed {
     visibility: visible;
-    animation: im-guide-pulse 1.2s ease-out 2;
+    animation: im-guide-pulse var(--im-move-linger) var(--im-ease-out) 2;
 }
 
 @keyframes im-guide-pulse {
     0% { box-shadow: 0 0 0 0 var(--im-focus); }
     70% { box-shadow: 0 0 0 10px transparent; }
     100% { box-shadow: 0 0 0 4px var(--im-focus); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .im-guide-card { transition: none; }
-    .im-guide-ring.is-placed { animation: none; }
 }
 
 @media print {

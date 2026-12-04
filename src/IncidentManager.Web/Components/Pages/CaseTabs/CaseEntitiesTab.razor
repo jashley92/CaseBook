@@ -38,7 +38,7 @@
                 @foreach (var r in _related)
                 {
                     <li class="d-flex flex-wrap align-items-center gap-2 py-2 border-top">
-                        <a href="cases/@r.CaseId" class="fw-semibold text-decoration-none"><span class="im-casenum">@r.CaseNumber</span></a>
+                        <a href="cases/@r.CaseId" class="fw-semibold text-decoration-none text-break"><span class="im-casenum">@r.CaseNumber</span></a>
                         <span>@r.Title</span>
                         <span class="text-nowrap"><RungMark Value="r.Classification" /></span>
                         <span class="text-muted small">shares:</span>
@@ -268,8 +268,9 @@
 else
 {
     <div class="card mb-3">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <span class="d-flex align-items-center gap-2">
+        @* Wraps on a phone: the title, the view switch and the graph's buttons are wider than 390px together. *@
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="d-flex flex-wrap align-items-center gap-2">
                 <span>Relationship graph</span>
                 @* PROD-29: this case's own graph, or how it connects to other cases through shared indicators and links. *@
                 <span class="seg" role="radiogroup" aria-label="Graph view">

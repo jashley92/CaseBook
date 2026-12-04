@@ -12,18 +12,20 @@
 <a class="im-skip-link" href="#main-content">Skip to content</a>
 
 <div class="page @(Tabs.Beside is not null && CurrentUser.Has(Permission.ViewCases) ? "has-beside" : "")">
-    <div class="sidebar">
+    @* Landmarks: the sidebar is the primary navigation, the top bar the banner and the page itself the main region, so a
+       screen reader's landmark list reaches each, and nothing on the page sits outside one. *@
+    <nav class="sidebar" aria-label="Primary">
         <NavMenu />
-    </div>
+    </nav>
 
-    <main>
+    <div class="im-main">
         <AuthorizeView Policy="@Policies.Administer">
             <IntegrityAlertBanner />
             <EvidenceIntegrityBanner />
             <UndeliveredAlertBanner />
             <ProcessLeaseBanner />
         </AuthorizeView>
-        <div class="top-row px-4 d-flex justify-content-between align-items-center gap-3">
+        <header class="top-row px-4 d-flex justify-content-between align-items-center gap-3">
             @* BUG-465: case search and the case tabs need ViewCases, not just a sign-in (Windows auth signs in every
                domain user, and one with no CaseBook role still saw them). *@
             <AuthorizeView Policy="@Policies.ViewCases">
@@ -51,7 +53,7 @@
                     </NotAuthorized>
                 </AuthorizeView>
             </div>
-        </div>
+        </header>
 
         @* U-29: @key bumps on every time-mode change, forcing Blazor to rebuild the routed page subtree
            so every timestamp re-renders in the new zone (a layout StateHasChanged alone does not reach
@@ -64,7 +66,7 @@
            afresh), and again when the display zone arrived (the rebuild above). So the page is shown once, when the
            circuit is live and knows its zone; until then a placeholder. The prerendered page is still built (a page
            that can't render fails on a first visit, as before) but not shown. *@
-        <article id="main-content" tabindex="-1" class="content px-4" @key="_timeVersion">
+        <main id="main-content" tabindex="-1" class="content px-4" @key="_timeVersion">
             @if (PageReady)
             {
                 @Page
@@ -77,7 +79,7 @@
                     <div hidden inert>@Page</div>
                 }
             }
-        </article>
+        </main>
         @* RD-21: a second case's Briefing beside the page. BUG-465: ViewCases. *@
         <AuthorizeView Policy="@Policies.ViewCases">
             <Authorized>
@@ -87,7 +89,7 @@
                 }
             </Authorized>
         </AuthorizeView>
-    </main>
+    </div>
 </div>
 
 <ToastHost />
@@ -105,7 +107,7 @@
 
 <div id="blazor-error-ui">
     Something went wrong. Reload the page to continue.
-    <a href="" class="reload">Reload</a>
+    <a href="">Reload</a>
     <a class="dismiss" aria-label="Dismiss">🗙</a>
 </div>
 

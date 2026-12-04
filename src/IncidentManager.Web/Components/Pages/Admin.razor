@@ -338,7 +338,9 @@
                                         }
                                     </div>
                                     <div class="col-sm-7">
-                                        <InputFile class="form-control form-control-sm mb-2" accept="image/png,image/jpeg" OnChange="OnLogoSelected" disabled="@_logoBusy.Busy" />
+                                        <InputFile class="form-control form-control-sm mb-2" accept="image/png,image/jpeg" OnChange="OnLogoSelected" disabled="@_logoBusy.Busy"
+                                                   aria-label="Report logo (PNG or JPEG)" />
+
                                         @if (_logoDataUri is not null)
                                         {
                                             <button class="btn btn-outline-danger btn-sm" @onclick="ConfirmRemoveLogo" disabled="@_logoBusy.Busy">Remove logo</button>

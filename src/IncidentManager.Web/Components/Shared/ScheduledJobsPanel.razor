@@ -105,7 +105,8 @@
                         @if (Runner.CanRunNow(r.Job))
                         {
                             <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" disabled="@(r.Running || _running.Busy)"
-                                    @onclick="() => RunNow(r.Job.Key)" aria-label="@($"Run {r.Job.Name} now")">
+                                    @onclick="() => RunNow(r.Job.Key)" aria-label="@($"{(r.Running ? "Running…" : "Run now")}: {r.Job.Name}")">
+
                                 @(r.Running ? "Running…" : "Run now")
                             </button>
                         }

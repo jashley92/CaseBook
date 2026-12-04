@@ -40,7 +40,7 @@
 .nc-advanced > summary::before {
     content: "\203A";               /* › rotates when open */
     display: inline-block;
-    transition: transform .12s ease;
+    transition: transform var(--im-move-fast) var(--im-ease);
 }
 .nc-advanced[open] > summary::before { transform: rotate(90deg); }
 .nc-advanced > summary:hover { color: var(--im-text); }

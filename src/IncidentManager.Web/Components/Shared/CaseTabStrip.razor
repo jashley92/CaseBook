@@ -19,7 +19,7 @@
             <div class="im-casetab @(isActive ? "is-active" : "") @(State.Beside == t.CaseId ? "is-beside" : "")" @key="t.CaseId">
                 <a href="@State.UrlFor(t.CaseId)" aria-current="@(isActive ? "page" : null)"
                    title="@($"{t.CaseNumber}: {t.Title} · {Ui.Label(t.Classification)}, {SevLabels.For(t.Severity)}, {Ui.Label(t.Phase)}{(urgent ? ", clock " + (t.Clock == SlaState.Breached ? "breached" : "at risk") : "")}")">
-                    @if (t.IsPinned) { <span class="bi bi-pin-angle-fill im-casetab-pin" aria-label="Pinned"></span> }
+                    @if (t.IsPinned) { <span class="bi bi-pin-angle-fill im-casetab-pin" role="img" aria-label="Pinned"></span> }
                     <SeverityMark Value="t.Severity" ShowLabel="false" />
                     <span class="im-casetab-num">@Short(t.CaseNumber)</span>
                     @if (urgent) { <span class="im-casetab-clock @(t.Clock == SlaState.Breached ? "is-breached" : "")" aria-hidden="true"></span> }

@@ -14,15 +14,16 @@
 </p>
 <div class="d-flex flex-wrap gap-2 mb-2">
     <a class="btn btn-sm btn-outline-primary" href="/export/backup-manifest.json" download
-       aria-label="Download the backup manifest (JSON): every path in the backup set, no keys">
+       aria-label="Download backup-manifest.json: every path in the backup set, no keys">
         <span class="bi bi-download me-1" aria-hidden="true"></span>backup-manifest.json
     </a>
     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Refresh" disabled="@_reading.Busy"
-            aria-label="Check the backup set's paths again">
+            aria-label="Check again: the backup set's paths">
+
         <span class="bi bi-arrow-clockwise me-1" aria-hidden="true"></span>Check again
     </button>
 </div>
-<table class="table table-sm im-backupset">
+<table class="table table-sm">
     <tbody>
         @if (_set is null)
         {

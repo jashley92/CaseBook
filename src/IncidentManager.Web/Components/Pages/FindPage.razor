@@ -75,7 +75,7 @@
                         @foreach (var e in res2.Entities)
                         {
                             var anchor = e.Cases[0];
-                            <li class="im-find-entity">
+                            <li>
                                 <div class="im-find-entity-head">
                                     <code class="im-find-value">@e.Value</code>
                                     <span class="im-find-sub">@Ui.Label(e.Type)@(e.Label is { } l ? $" · {l}" : "")</span>

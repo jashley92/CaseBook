@@ -218,8 +218,9 @@ else if (_pending.Count > 0)
                 <option value="@id">@label</option>
             }
         </select>
-        <span class="text-muted small">or upload a file:</span>
-        <InputFile OnChange="OnFileSelected" accept=".json,.stix,.csv,.txt" class="form-control form-control-sm" style="max-width:20rem" />
+        <label class="text-muted small" for="import-file">or upload a file:</label>
+        <InputFile id="import-file" OnChange="OnFileSelected" accept=".json,.stix,.csv,.txt" class="form-control form-control-sm" style="max-width:20rem" />
+
         @if (_preview is not null)
         {
             <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="Reset">Clear</button>
