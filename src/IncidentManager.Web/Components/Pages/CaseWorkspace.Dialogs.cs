@@ -101,22 +101,12 @@ public partial class CaseWorkspace
             a.LegalBaseline = _case.LegalReferralConcurrencyStamp();
         }
 
-        // Prefill the materiality form from the current determination (edit-in-place); default a fresh one
-        // to "Under review" rather than the Undetermined baseline the picker doesn't offer.
+        // Prefill the materiality form from the current determination (edit-in-place).
         if (name == "materiality")
         {
             var m = _case.Materiality;
-            a.MaterialityStatus = m.Status == MaterialityStatus.Undetermined ? MaterialityStatus.UnderReview : m.Status;
+            a.PrefillMateriality(m.Status, m.DecidedOnUtc, Clock.UtcNow, TimeDisp.Zone);
             a.MaterialityDecisionMaker = m.DecisionMaker;
-            // BUG-07: a date and time in the viewer's zone; a new determination defaults to now. BUG-227: so does one
-            // still under review, whose call hasn't been made yet: an older time kept from then would date the decision
-            // (and start the notification clock) from when the review began.
-            var decided = m.Status is MaterialityStatus.Material or MaterialityStatus.NotMaterial
-                ? m.DecidedOnUtc ?? Clock.UtcNow
-                : Clock.UtcNow;
-            var wall = WallClock.ToWall(decided, TimeDisp.Zone);
-            a.MaterialityDecidedOn = wall.AddSeconds(-wall.Second).AddMilliseconds(-wall.Millisecond);
-            a.MaterialityDecidedOnRecorded = m.Status is MaterialityStatus.Material or MaterialityStatus.NotMaterial ? m.DecidedOnUtc : null;
             a.MaterialityRationale = m.Rationale;
             a.MaterialityBaseline = _case.MaterialityConcurrencyStamp(); // REL-02: optimistic-concurrency baseline
         }

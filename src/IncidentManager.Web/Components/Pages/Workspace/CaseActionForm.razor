@@ -244,7 +244,7 @@
             and your notification deadlines may count from it. The record shows the call was made deliberately and on time.
         </WhyThisMatters>
         <label class="form-label small" for="ws-mat-status">Determination</label>
-        <select id="ws-mat-status" class="form-select mb-2" @bind="D.MaterialityStatus">
+        <select id="ws-mat-status" class="form-select mb-2" @bind="D.MaterialityStatus" @bind:after="D.MaterialityPicked">
             <option value="@MaterialityStatus.UnderReview">Under review (with Legal / committee)</option>
             <option value="@MaterialityStatus.Material">Material</option>
             <option value="@MaterialityStatus.NotMaterial">Not material</option>
