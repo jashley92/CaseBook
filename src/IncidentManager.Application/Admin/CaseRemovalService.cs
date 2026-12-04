@@ -105,68 +105,83 @@ public sealed class CaseRemovalService(
         return await PurgeCoreAsync(caseId, user.UserId, user.UserPrincipalName, ct);
     }
 
-    /// <summary>The nightly run: purges every case removed more than <see cref="UndoDays"/> ago. Returns how many were
-    /// purged. A case put under a legal hold meanwhile is left.</summary>
+    /// <summary>The nightly run: purges every case removed more than <see cref="UndoDays"/> ago, and deletes any evidence file
+    /// a past purge couldn't. Returns how many cases it worked on. A case put under a legal hold meanwhile is left. Throws,
+    /// naming the files, when any couldn't be deleted, so the run shows as failed and is logged (they're tried again next run).</summary>
     public async Task<int> PurgeDueAsync(CancellationToken ct = default)
     {
         var cutoff = clock.UtcNow.AddDays(-UndoDays);
         List<Guid> due;
         using (var db = factory.CreateDbContext())
             due = await db.Cases.AsNoTracking().IgnoreQueryFilters()
-                .Where(c => c.RemovedAtUtc != null && c.PurgedAtUtc == null && !c.LegalHold && c.RemovedAtUtc <= cutoff)
+                .Where(c => c.RemovedAtUtc != null && !c.LegalHold && (c.PurgedAtUtc == null
+                    ? c.RemovedAtUtc <= cutoff
+                    // A purged case with a file whose delete failed: its record was left unpurged so it's tried again.
+                    : db.Evidence.IgnoreQueryFilters().Any(e => e.CaseId == c.Id && e.PurgedAtUtc == null)))
                 .Select(c => c.Id).ToListAsync(ct);
-        foreach (var id in due) await PurgeCoreAsync(id, "system", null, ct);
+        // The purge's own note of what it couldn't delete was dropped here, so the run said it succeeded and nobody heard.
+        var problems = new List<string>();
+        foreach (var id in due)
+            if (await PurgeCoreAsync(id, "system", null, ct) is { } problem) problems.Add(problem);
+        if (problems.Count > 0) throw new InvalidOperationException(string.Join(" ", problems));
         return due.Count;
     }
 
     private async Task<string?> PurgeCoreAsync(Guid caseId, string actor, string? actorUpn, CancellationToken ct)
     {
         var now = clock.UtcNow;
-        List<string> evidencePaths, reportPaths;
+        List<string> reportPaths = [];
         CaseSubject subject;
+        bool purgedAlready;
+        var problems = new List<string>();
         using (var db = factory.CreateDbContext())
         {
             var c = await db.Cases.IgnoreQueryFilters().Include(x => x.DataElements).FirstOrDefaultAsync(x => x.Id == caseId, ct)
                     ?? throw new InvalidOperationException("That case wasn't found.");
             if (!c.IsRemoved) throw new InvalidOperationException("Only a removed case can be purged.");
             if (c.LegalHold) throw new InvalidOperationException("This case is under legal hold, so nothing on it can be purged.");
-            if (c.IsPurged) return null;   // purged already (a second click, or the nightly run got there first)
+            purgedAlready = c.IsPurged;
             subject = new CaseSubject(c.RemovedNumber ?? c.CaseNumber, c.DetectionCaseId, c.IsExercise);
-            // Every file's bytes go; its record, SHA-256 and custody stay (withdrawn, then purged, each a custody event).
             var why = Common.TextFit.Cap($"Case removed: {c.RemovedReason}", Domain.Entities.Evidence.MaxWithdrawnReasonLength, "");
             var files = await db.Evidence.IgnoreQueryFilters().Include(e => e.CustodyEvents)
                 .Where(e => e.CaseId == caseId && e.PurgedAtUtc == null).ToListAsync(ct);
+            // purged already (a second click, or the nightly run got there first), and no file left over from it
+            if (purgedAlready && files.Count == 0) return null;
+            // Every file's bytes go; its record, SHA-256 and custody stay (withdrawn, then purged, each a custody event). The
+            // bytes are deleted first: a file that can't be is left withdrawn but not purged, so the next nightly run finds
+            // it and tries again, and its record never says purged while its bytes are still in the store.
             foreach (var ev in files)
             {
                 if (!ev.IsWithdrawn) ev.Withdraw(why, actor, now);
-                ev.Purge(why, actor, now, reinstatableUntil: null, legalHold: false);
+                if (await DeleteFileAsync(() => evidenceStore?.PurgeAsync(ev.StoragePath, ct) ?? Task.CompletedTask, "evidence", ev.StoragePath, problems))
+                    ev.Purge(why, actor, now, reinstatableUntil: null, legalHold: false);
             }
-            evidencePaths = files.Select(f => f.StoragePath).ToList();
-            reportPaths = await db.Reports.IgnoreQueryFilters().Where(r => r.CaseId == caseId).Select(r => r.StoragePath).ToListAsync(ct);
-            // Everything filed under it, deleted in the same save as the stub: one transaction, each deletion in the trail.
-            await purger.RemoveContentAsync(db, caseId, ct);
-            c.MarkPurged(actor, now);
+            if (!purgedAlready)
+            {
+                reportPaths = await db.Reports.IgnoreQueryFilters().Where(r => r.CaseId == caseId).Select(r => r.StoragePath).ToListAsync(ct);
+                // Everything filed under it, deleted in the same save as the stub: one transaction, each deletion in the trail.
+                await purger.RemoveContentAsync(db, caseId, ct);
+                c.MarkPurged(actor, now);
+            }
             db.PendingChangeReason = PurgeReason;
             await db.SaveChangesAsync(ct);
         }
 
-        var problems = new List<string>();
-        foreach (var path in evidencePaths)
-            await DeleteFileAsync(() => evidenceStore?.PurgeAsync(path, ct) ?? Task.CompletedTask, "evidence", path, problems);
         foreach (var path in reportPaths)
             await DeleteFileAsync(() => reportStore?.DeleteAsync(path, ct) ?? Task.CompletedTask, "report", path, problems);
-        SecurityEventEmit.EmitSafely(siem, () => SecurityEvents.CasePurged(subject, actor, actorUpn));
+        if (!purgedAlready) SecurityEventEmit.EmitSafely(siem, () => SecurityEvents.CasePurged(subject, actor, actorUpn));
         return problems.Count == 0 ? null
-            : $"The case is purged, but {problems.Count} file{(problems.Count == 1 ? "" : "s")} couldn't be deleted from the store: " +
-              string.Join("; ", problems.Take(5)) + ". Delete them by hand.";
+            : $"Case {subject.CaseNumber} is purged, but {problems.Count} file{(problems.Count == 1 ? "" : "s")} couldn't be deleted from the store: " +
+              string.Join("; ", problems.Take(5)) + ". Evidence files are tried again at the next nightly run; delete report files by hand.";
     }
 
-    private static async Task DeleteFileAsync(Func<Task> delete, string what, string path, List<string> problems)
+    private static async Task<bool> DeleteFileAsync(Func<Task> delete, string what, string path, List<string> problems)
     {
-        try { await delete(); }
+        try { await delete(); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             problems.Add($"{what} {path} ({ex.Message})");
+            return false;
         }
     }
 }

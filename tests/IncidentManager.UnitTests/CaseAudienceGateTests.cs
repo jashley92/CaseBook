@@ -49,7 +49,7 @@ public partial class CaseAudienceGateTests
         ["CaseService.cs:AttachScreenshotsAsync"] = (1, "CAP-26, private: its callers loaded the case with LoadTrackedAsync; the duplicate check reads only that case's evidence"),
         ["CaseService.cs:IsScreenshotOnCurrentEntryAsync"] = (1, "BUG-722, private: a bool for a case its callers read through Scoped just before"),
         // Activity, administration, campaigns
-        ["CaseRemovalService.cs:PurgeDueAsync"] = (1, "the nightly purge, a system run: the ids of removed cases past their undo window"),
+        ["CaseRemovalService.cs:PurgeDueAsync"] = (2, "the nightly purge, a system run: the ids of removed cases past their undo window, or purged with an evidence file left to delete"),
         ["CaseRemovalService.cs:PurgeCoreAsync"] = (3, "private: called by PurgeNowAsync (Administer) and the nightly PurgeDueAsync; the removed case, its evidence and its reports"),
         ["ReleasedNumbers.cs:HeldNow"] = (1, "an existence test only (a purged case that gave up the entry's number); no case row comes back"),
         ["CaseContentPurger.cs:RemoveContentAsync"] = (1, "the purge's links to the removed case from other cases, deleted with it; called by CaseRemovalService only"),
