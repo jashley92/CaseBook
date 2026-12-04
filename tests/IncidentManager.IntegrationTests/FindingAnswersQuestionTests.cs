@@ -156,6 +156,33 @@ public sealed class FindingAnswersQuestionTests
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task Following_up_from_a_stale_brief_a_question_answered_or_removed_meanwhile_is_refused(string provider)
+    {
+        using var database = Open(provider);
+        var svc = NewService(database);
+        var colleague = NewService(database, new TestCurrentUser { UserId = "analyst2", RoleSet = [AppRole.SysAdmin] });
+        var title = IncidentManager.Application.Content.MarkdownService.PlainLine(Question);
+
+        // A colleague's finding answered it (raising a task and completing it) after this page showed the button: a second,
+        // open task would hide their answer on the brief.
+        var id = await SeedAsync(svc, withTask: false);
+        var offered = OpenQuestionAnswers.Answerable((await svc.GetDetailAsync(id))!).Single();
+        await AddFindingAsync(colleague, id, offered, _clock.UtcNow);
+        await svc.Invoking(s => s.RaiseTaskFromQuestionAsync(id, title))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*answered that question*");
+        (await svc.GetDetailAsync(id))!.ActionItems.Should().ContainSingle().Which.Status.Should().Be(ActionItemStatus.Done);
+
+        // A question taken out of the brief meanwhile.
+        var other = await SeedAsync(svc, withTask: false);
+        var brief = (await svc.GetDetailAsync(other))!.Briefs.Single(b => b.IsCurrent);
+        await colleague.ReviseBriefAsync(other, brief.Id, brief.Summary, "Contained", brief.Known, null);
+        await svc.Invoking(s => s.RaiseTaskFromQuestionAsync(other, title))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("That question is no longer open in the brief*");
+        (await svc.GetDetailAsync(other))!.ActionItems.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task Need_to_know_holds_and_a_task_from_another_case_is_refused(string provider)
     {
         using var database = Open(provider);

@@ -4558,6 +4558,16 @@ public sealed class CaseService
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, caseId, ct);
         await db.CaseBriefs.Where(b => b.CaseId == caseId && b.IsCurrent).ToListAsync(ct);
+        // A click from a stale brief raised a second task for a question a colleague had answered meanwhile (hiding their
+        // answer on the brief), or for one taken out of the brief: check it against the same reading the composer's
+        // answer does (OpenQuestionAnswers, CAP-23). The question arrives as the brief's plain title.
+        var title = Case.QuestionTaskTitle(question);
+        if (title is not null && !OpenQuestionAnswers.Answerable(c).Any(a =>
+                string.Equals(Case.QuestionTaskTitle(Content.MarkdownService.PlainLine(a.Question)), title, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(
+                c.TasksFollowingUp(question).Any(t => t.Status == ActionItemStatus.Done)
+                    ? "Someone answered that question meanwhile. No task was added: read their answer on the brief."
+                    : "That question is no longer open in the brief. No task was added.");
         c.RaiseTaskFromQuestion(question, _user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
     }
