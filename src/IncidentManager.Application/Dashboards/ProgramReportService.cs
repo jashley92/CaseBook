@@ -459,6 +459,9 @@ public sealed class ProgramReportService
           .Append(", ").Append(r.FirstDay.ToString("yyyy-MM-dd", inv)).Append(" to ").Append(r.LastDay.ToString("yyyy-MM-dd", inv))
           .Append(" (").Append(r.ZoneLabel).Append(')')
           .Append(", generated ").Append(r.GeneratedAtUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm", inv)).Append(" UTC\r\n");
+        // CAP-43: what moved, as the page says it above its tables. A comment line, like the one above, so the rows stay a table.
+        if (ProgramHighlights.From(r) is { Count: > 0 } moved)
+            sb.Append("# What moved since ").Append(r.Period.Previous.Label).Append(": ").Append(string.Join(' ', moved)).Append("\r\n");
         sb.Append("section,metric,").Append(Escape(r.Period.Label)).Append(',').Append(Escape(r.Period.Previous.Label)).Append("\r\n");
         void Row(string section, string metric, string cur, string prev) =>
             sb.Append(Escape(section)).Append(',').Append(Escape(metric)).Append(',').Append(Escape(cur)).Append(',').Append(Escape(prev)).Append("\r\n");

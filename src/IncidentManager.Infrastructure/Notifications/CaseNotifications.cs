@@ -595,7 +595,10 @@ public sealed class CaseNotifications : ICaseNotifications
             ("Improvement actions open at quarter end", c.ActionsOpenAtEnd.ToString(CultureInfo.InvariantCulture), p.ActionsOpenAtEnd.ToString(CultureInfo.InvariantCulture)),
             ("… of which past target", c.ActionsPastTargetAtEnd.ToString(CultureInfo.InvariantCulture), p.ActionsPastTargetAtEnd.ToString(CultureInfo.InvariantCulture)),
         };
-        var table = "<table cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th align=\"left\"></th>" +
+        // CAP-43: the sentences the report page opens with, above the figures.
+        var moved = IncidentManager.Application.Dashboards.ProgramHighlights.From(report);
+        var lead = moved.Count == 0 ? "" : $"<p>{WebUtility.HtmlEncode(string.Join(" ", moved))}</p>";
+        var table = lead + "<table cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th align=\"left\"></th>" +
                     $"<th align=\"right\">{WebUtility.HtmlEncode(report.Period.Label)}</th><th align=\"right\">{WebUtility.HtmlEncode(report.Period.Previous.Label)}</th></tr>" +
                     string.Join("", rows.Select(r => $"<tr><td>{WebUtility.HtmlEncode(r.Label)}</td><td align=\"right\">{WebUtility.HtmlEncode(r.Cur)}</td><td align=\"right\">{WebUtility.HtmlEncode(r.Prev)}</td></tr>")) +
                     "</table>";
