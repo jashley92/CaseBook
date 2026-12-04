@@ -65,8 +65,7 @@ public sealed class EvidenceService
         var caseIds = drifts.Where(d => d.CaseId != Guid.Empty).Select(d => d.CaseId).Distinct().ToList();
         if (caseIds.Count == 0) return new(drifts, 0);
         using var db = _factory.CreateDbContext();
-        var cleared = (await db.Cases.AsNoTracking().IgnoreQueryFilters().ForUser(_user)
-            .Where(c => caseIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        var cleared = await db.ClearedCaseIdsAsync(_user, caseIds, ct);
         var shown = drifts.Where(d => d.CaseId == Guid.Empty || cleared.Contains(d.CaseId)).ToList();
         return new(shown, drifts.Count - shown.Count);
     }

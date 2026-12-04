@@ -33,8 +33,7 @@ public sealed class UndeliveredAlertService(IAppDbContextFactory factory, ICurre
         var alerts = await db.AlertDeliveries.AsNoTracking().Where(a => a.GaveUpAtUtc != null && a.DismissedAtUtc == null)
             .ToListAsync(ct);
         var caseIds = alerts.Where(a => a.CaseId != null).Select(a => a.CaseId!.Value).Distinct().ToList();
-        var cleared = (await db.Cases.AsNoTracking().IgnoreQueryFilters().ForUser(user)
-            .Where(c => caseIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        var cleared = await db.ClearedCaseIdsAsync(user, caseIds, ct);
         return alerts.OrderBy(a => a.FirstFailedAtUtc)
             .Select(a => a.CaseId is { } id && !cleared.Contains(id) ? Hidden(View(a)) : View(a)).ToList();
     }

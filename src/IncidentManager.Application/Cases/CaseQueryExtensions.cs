@@ -1,6 +1,7 @@
 using IncidentManager.Application.Abstractions;
 using IncidentManager.Domain.Entities;
 using IncidentManager.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace IncidentManager.Application.Cases;
 
@@ -29,6 +30,15 @@ public static class CaseQueryExtensions
             || c.IncidentCommander == uid
             || c.Assignments.Any(a => a.UserId == uid));
     }
+
+    /// <summary>
+    /// Which of <paramref name="caseIds"/> the user's need-to-know reaches (removed cases included), for a list that names
+    /// only those and counts the rest: Administer alone doesn't clear anyone for restricted matters (BUG-707's rule).
+    /// </summary>
+    public static async Task<HashSet<Guid>> ClearedCaseIdsAsync(this IAppDbContext db, ICurrentUser user,
+        IReadOnlyCollection<Guid> caseIds, CancellationToken ct = default) =>
+        caseIds.Count == 0 ? [] : (await db.Cases.AsNoTracking().IgnoreQueryFilters().ForUser(user)
+            .Where(c => caseIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
 
     /// <summary>
     /// PROD-43: drops tabletop/exercise cases. Applied at every org-posture aggregate, automated reminder,
