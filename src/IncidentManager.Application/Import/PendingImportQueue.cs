@@ -52,14 +52,15 @@ public sealed class PendingImportQueue(IAppDbContextFactory factory, ICurrentUse
     /// The queued submissions <paramref name="user"/> may see: need-to-know scoped on the target case, because the queue
     /// shows the submitter, origin and a summary naming the target's case number. A submission into an existing case the
     /// caller can't see (<see cref="CaseQueryExtensions.ForUser"/>) is left out; one with no target, or whose target no
-    /// longer exists (it previews as a new case), is visible to every reviewer.
+    /// longer exists (it previews as a new case), is visible to every reviewer. A removed case still exists here: one
+    /// into a removed restricted case stays its audience's (the removed-case filter hid it, so the row reached everyone).
     /// </summary>
     public static IQueryable<PendingImport> Visible(IAppDbContext db, ICurrentUser user)
     {
-        var visible = db.Cases.ForUser(user).Select(c => c.Id);
+        var visible = db.Cases.IgnoreQueryFilters().ForUser(user).Select(c => c.Id);
         return db.PendingImports.Where(p => p.TargetCaseId == null
             || visible.Contains(p.TargetCaseId.Value)
-            || !db.Cases.Any(c => c.Id == p.TargetCaseId));
+            || !db.Cases.IgnoreQueryFilters().Any(c => c.Id == p.TargetCaseId));
     }
 
     /// <summary>Whether the current user reviews imports: whoever can confirm one on the Import page (EditCases).</summary>
@@ -120,7 +121,8 @@ public sealed class PendingImportQueue(IAppDbContextFactory factory, ICurrentUse
             .ToListAsync(ct);
         if (waiting.Count == 0) return PendingImportCount.None;
         var targetIds = waiting.Where(w => w.TargetCaseId != null).Select(w => w.TargetCaseId!.Value).Distinct().ToList();
-        var targets = await db.Cases.AsNoTracking().Where(c => targetIds.Contains(c.Id))
+        // As Visible, a removed case still counts as the target, so a restricted one keeps its audience check.
+        var targets = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => targetIds.Contains(c.Id))
             .Select(c => new { c.Id, c.IsRestricted, c.IncidentCommander, Team = c.Assignments.Select(a => a.UserId).ToList() })
             .ToDictionaryAsync(c => c.Id, ct);
 
