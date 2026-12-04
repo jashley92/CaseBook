@@ -24,11 +24,14 @@ public sealed class EvidenceService
     private readonly EvidenceUploadSessions? _uploads;   // PROD-56
     private readonly EvidencePackageTickets? _packages;   // CAP-12
     private readonly IUserDirectory? _users;   // CAP-12: names in a package's manifest
+    private readonly Integrity.EvidenceFileGate? _files;   // a file read isn't swapped by the conversion meanwhile
 
     public EvidenceService(IAppDbContextFactory factory, IEvidenceStore store, ICurrentUser user, IClock clock,
         IAuditWriter audit, Microsoft.Extensions.Options.IOptionsMonitor<EvidenceStorageOptions>? limits = null,
-        EvidenceUploadSessions? uploads = null, EvidencePackageTickets? packages = null, IUserDirectory? users = null)
+        EvidenceUploadSessions? uploads = null, EvidencePackageTickets? packages = null, IUserDirectory? users = null,
+        Integrity.EvidenceFileGate? files = null)
     {
+        _files = files;
         _packages = packages;
         _users = users;
         _limits = limits;
@@ -461,6 +464,32 @@ public sealed class EvidenceService
     public async Task<(Domain.Entities.Evidence Evidence, Stream Content)> OpenAsync(
         Guid evidenceId, bool recordDownload = true, string? downloadDetails = null, CancellationToken ct = default)
     {
+        // Held from reading the row until the stream is closed, so how the row says the file is stored stays true.
+        var hold = await HoldAsync(evidenceId, ct);
+        try
+        {
+            var opened = await OpenHeldAsync(evidenceId, recordDownload, downloadDetails, ct);
+            return (opened.Evidence, Held(opened.Content, ref hold));
+        }
+        finally { hold?.Dispose(); }
+    }
+
+    private async Task<IDisposable?> HoldAsync(Guid evidenceId, CancellationToken ct) =>
+        _files is null ? null : await _files.HoldForReadingAsync(evidenceId, ct);
+
+    // The stream takes over the hold (and lets go of it when closed).
+    private static Stream Held(Stream stream, ref IDisposable? hold)
+    {
+        if (hold is null) return stream;
+        var held = new HeldFileStream(stream, hold);
+        hold = null;
+        return held;
+    }
+
+    private readonly record struct Opened(Domain.Entities.Evidence Evidence, Stream Content);
+
+    private async Task<Opened> OpenHeldAsync(Guid evidenceId, bool recordDownload, string? downloadDetails, CancellationToken ct)
+    {
         using var db = _factory.CreateDbContext();
         var evidence = await db.Evidence.FirstOrDefaultAsync(e => e.Id == evidenceId, ct)
                        ?? throw new Common.NotFoundException("Evidence not found.");
@@ -491,7 +520,7 @@ public sealed class EvidenceService
                 throw;
             }
         }
-        return (evidence, stream);
+        return new Opened(evidence, stream);
     }
 
     /// <summary>
@@ -608,9 +637,24 @@ public sealed class EvidenceService
     /// <summary>CAP-12: a package's MANIFEST.txt, with people by name.</summary>
     public string ManifestOf(EvidencePackage package) => package.Manifest(u => _users?.DisplayFor(u) ?? u ?? "");
 
-    /// <summary>The bytes of one packaged file, decrypted from the store (ADR 0017), for the package's zip.</summary>
-    public Task<Stream> OpenPackagedFileAsync(EvidencePackageFile file, CancellationToken ct = default) =>
-        _store.OpenReadAsync(file.Evidence.StoragePath, file.Evidence.StoredEncrypted, ct);
+    /// <summary>
+    /// The bytes of one packaged file, decrypted from the store (ADR 0017), for the package's zip. How it's stored is read
+    /// now, under the file's hold, not from when the package was opened: the conversion may have encrypted it since, and
+    /// read as plain its ciphertext was held back as not matching its SHA-256, or sent.
+    /// </summary>
+    public async Task<Stream> OpenPackagedFileAsync(EvidencePackageFile file, CancellationToken ct = default)
+    {
+        var hold = await HoldAsync(file.Evidence.Id, ct);
+        try
+        {
+            bool? encrypted;
+            using (var db = _factory.CreateDbContext())
+                encrypted = await db.Evidence.AsNoTracking().IgnoreQueryFilters().Where(e => e.Id == file.Evidence.Id)
+                    .Select(e => e.StoredEncrypted).FirstOrDefaultAsync(ct);
+            return Held(await _store.OpenReadAsync(file.Evidence.StoragePath, encrypted, ct), ref hold);
+        }
+        finally { hold?.Dispose(); }
+    }
 
     /// <summary>CAP-12 review: the custody actions a package writes (each file's "Transfer begun", then how it ended).</summary>
     public const string PackageBegunAction = "Transfer begun", PackageSentAction = "Transferred",

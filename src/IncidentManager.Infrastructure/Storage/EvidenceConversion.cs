@@ -34,7 +34,7 @@ public sealed class EvidenceConversionStatus
 /// <item>it's encrypted to a temporary file beside it, flushed to disk, and that copy decrypted and hashed again;</item>
 /// <item>only then is it swapped in with a move that replaces (File.Replace isn't supported on many SMB shares).</item>
 /// </list>
-/// A file in use (a download, a re-check) is left for the next run, and the re-check never runs at the same time
+/// A file in use (a download, a package being sent, a re-check) is left for the next run, and the re-check never runs at the same time
 /// (<see cref="EvidenceFileGate"/>). A file needs free space for one copy of itself. The records' content and hashes
 /// aren't touched: the hash is the original file's either way. BUG-712: a row recorded as plain is judged by that, not by
 /// its first bytes, and how its file is stored (<c>StoredEncrypted</c>) is recorded as true, as CaseBook's upkeep, before
@@ -87,7 +87,7 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
                 // Recorded before the swap, so a row never says plain over an encrypted file (one that says encrypted over
                 // a plain file, a run stopped between the two, is converted by the next).
                 Func<Task<bool>>? record = item.Encrypted == true ? null : () => RecordEncryptedAsync(item, ct);
-                switch (await ConvertAsync(path, item.Sha256, key, record, ct))
+                switch (await ConvertAsync(path, item.Sha256, key, record, item.IsReport ? null : item.Id, ct))
                 {
                     case Outcome.Converted: converted++; break;
                     case Outcome.Busy: busy++; remaining++; break;
@@ -158,7 +158,7 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
     }
 
     private async Task<Outcome> ConvertAsync(string path, string recorded, (string KeyId, byte[] Key) key, Func<Task<bool>>? record,
-        CancellationToken ct)
+        Guid? evidenceId, CancellationToken ct)
     {
         var temp = path + ".cbe1";
         try
@@ -184,6 +184,10 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
                 var after = Convert.ToHexString(await SHA256.HashDataAsync(check, ct)).ToLowerInvariant();
                 if (!string.Equals(after, recorded, StringComparison.OrdinalIgnoreCase)) { TryDelete(temp); return Outcome.Busy; }
             }
+            // Not while a download or package holds the file: it read the row as plain and would read the copy as such
+            // (its ciphertext sent, or held back as not matching its SHA-256). The next run converts it.
+            using var swap = evidenceId is { } id ? gate.TryHoldForSwap(id) : null;
+            if (evidenceId is not null && swap is null) { TryDelete(temp); return Outcome.Busy; }
             if (record is not null && !await record()) { TryDelete(temp); return Outcome.Mismatch; }
             File.Move(temp, path, overwrite: true);
             return Outcome.Converted;
