@@ -3044,11 +3044,7 @@ else
     private async Task MoveStepCore(TimelineEntry e, bool earlier)
     {
         // The step it passes on this page: a colleague's move since would otherwise move it a second place.
-        var steps = AttackSteps();
-        var i = steps.FindIndex(x => x.Id == e.Id);
-        var j = earlier ? i - 1 : i + 1;
-        var neighbour = i >= 0 && j >= 0 && j < steps.Count ? steps[j].Id : Guid.Empty;
-        try { await Cases.MoveEventStepAsync(CaseId, e.Id, earlier, expectedNeighbourId: neighbour); }
+        try { await Cases.MoveEventStepAsync(CaseId, e.Id, earlier, expectedNeighbourId: Case.EventStepNeighbour(e.Id, earlier) ?? Guid.Empty); }
         catch (StaleEditException ex) { Toasts.Error(ex.Message); await OnChanged.InvokeAsync(); return; }
         catch (Exception ex) when (ex is InvalidOperationException or ForbiddenException) { Toasts.Error(ex.Message); return; }
         await OnChanged.InvokeAsync();

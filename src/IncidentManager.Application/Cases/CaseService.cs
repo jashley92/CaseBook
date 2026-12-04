@@ -1778,7 +1778,8 @@ public sealed class CaseService
         using var db = _factory.CreateDbContext();
         var c = await LoadWithNoticesAsync(db, id, ct);
         // Already gone, there is nothing of anyone's to lose: the second remove below removes nothing, as before.
-        var notice = c.JurisdictionNotices.FirstOrDefault(n => n.Jurisdiction == NoticeCode(jurisdiction).ToUpperInvariant());
+        var shownCode = NoticeCode(jurisdiction).ToUpperInvariant();
+        var notice = c.JurisdictionNotices.FirstOrDefault(n => n.Jurisdiction == shownCode);
         if (notice is not null
             && ((expectedNotifiedAtUtc is { } shown && shown.Value != notice.NotifiedAtUtc)
                 || (expectedDetailsStamp is not null && expectedDetailsStamp != notice.DetailsConcurrencyStamp())))
@@ -1825,7 +1826,7 @@ public sealed class CaseService
         if (expectedReportedStamp is not null && expectedReportedStamp != c.ReportedConcurrencyStamp())
             throw new StaleEditException(c.ReportedConcurrencyStamp(),
                 "Someone else recorded or changed a regulator's notice while you were looking. Review the notices, then clear them again if they're still a mis-entry.");
-        var wasReported =c.ReportedAtUtc is not null || c.JurisdictionNotices.Count > 0;
+        var wasReported = c.ReportedAtUtc is not null || c.JurisdictionNotices.Count > 0;
         c.ClearReported(_user.UserId, _clock.UtcNow);   // BUG-09: and every jurisdiction's notice
         await db.SaveChangesAsync(ct);
         // CAP-06 review: only when something was taken back (a stale page's second clear changes nothing).
