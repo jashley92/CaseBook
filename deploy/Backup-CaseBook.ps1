@@ -175,6 +175,16 @@ FROM msdb.dbo.backupset b WHERE b.database_name = @db AND b.type = 'D' ORDER BY 
             $folders += [ordered]@{ label = $f.Label; setting = $f.Key; source = $f.Path; files = 0; bytes = 0; note = 'not there' }
             continue
         }
+        if ($f.File) {
+            # A key file kept outside the keys folder (the chain key, the evidence key's envelope): files\<label>\<name>.
+            $to = Join-Path $set "files\$($f.Label)"
+            New-Item -ItemType Directory -Force -Path $to | Out-Null
+            Copy-Item -LiteralPath $f.Path -Destination $to -Force
+            $bytes = [long](Get-Item -LiteralPath $f.Path -Force).Length
+            Write-Host "  $($f.Label): 1 file" -ForegroundColor Gray
+            $folders += [ordered]@{ label = $f.Label; setting = $f.Key; source = $f.Path; files = 1; bytes = $bytes }
+            continue
+        }
         $copied = Copy-CaseBookFolder -From $f.Path -To (Join-Path $set "files\$($f.Label)")
         Write-Host "  $($f.Label): $($copied.Files) files" -ForegroundColor Gray
         $folders += [ordered]@{ label = $f.Label; setting = $f.Key; source = $f.Path; files = $copied.Files; bytes = $copied.Bytes }
