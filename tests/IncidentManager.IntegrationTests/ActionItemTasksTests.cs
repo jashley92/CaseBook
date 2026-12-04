@@ -136,6 +136,27 @@ public sealed class ActionItemTasksTests : IDisposable
     }
 
     [Fact]
+    public async Task Taking_a_task_from_a_stale_row_does_not_replace_a_colleagues_ownership()
+    {
+        var (caseId, taskId) = await SeededCaseWithTaskAsync();
+        await using var db = NewContext();
+        var svc = NewCaseService(db);
+        var shown = (await db.ActionItems.AsNoTracking().FirstAsync(a => a.Id == taskId)).RowHash ?? "";   // B's row: unassigned
+
+        await svc.SetActionItemOwnerAsync(caseId, taskId, "alice");   // A takes it
+
+        // B presses "Take it" on the row that still shows it unassigned.
+        await svc.Invoking(s => s.SetActionItemOwnerAsync(caseId, taskId, "bob", expectedStamp: shown))
+            .Should().ThrowAsync<StaleEditException>().WithMessage("*changed this task*");
+        (await db.ActionItems.AsNoTracking().FirstAsync(a => a.Id == taskId)).Owner.Should().Be("alice");
+
+        // From the current row, the reassignment goes through.
+        var current = (await db.ActionItems.AsNoTracking().FirstAsync(a => a.Id == taskId)).RowHash ?? "";
+        await svc.SetActionItemOwnerAsync(caseId, taskId, "bob", expectedStamp: current);
+        (await db.ActionItems.AsNoTracking().FirstAsync(a => a.Id == taskId)).Owner.Should().Be("bob");
+    }
+
+    [Fact]
     public async Task An_audited_task_change_names_the_task_and_reads_the_status_in_words()
     {
         var (caseId, taskId) = await SeededCaseWithTaskAsync();

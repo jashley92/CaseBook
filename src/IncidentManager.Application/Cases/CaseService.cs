@@ -4853,15 +4853,21 @@ public sealed class CaseService
         body.StartsWith(LegacyCancelledPrefix, StringComparison.Ordinal) ? CancelledPrefix + body[LegacyCancelledPrefix.Length..] : body;
 
     /// <summary>Reassigns a task's owner. A directory user id or free-text external name, or null/blank
-    /// to leave it Unassigned. Change is audited/hash-chained like any other edit.</summary>
+    /// to leave it Unassigned. Change is audited/hash-chained like any other edit.
+    /// <paramref name="expectedStamp"/> is the task's row hash as the row showed it (empty for a task without one): "Take it"
+    /// and the owner picker act on what the row showed, so a colleague's take, reassignment or close since is refused with
+    /// <see cref="StaleEditException"/> rather than silently replaced. Null skips the check.</summary>
     public async Task SetActionItemOwnerAsync(Guid caseId, Guid actionItemId, string? owner,
-        CancellationToken ct = default)
+        string? expectedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, caseId, ct);
         var item = c.ActionItems.FirstOrDefault(a => a.Id == actionItemId)
                    ?? throw new InvalidOperationException("Task not found.");
+        if (expectedStamp is not null && !string.Equals(item.RowHash ?? "", expectedStamp, StringComparison.Ordinal))
+            throw new StaleEditException(item.RowHash ?? "", "Someone changed this task since you last saw it, so the owner " +
+                "wasn't changed. It has been reloaded with their change; choose again if you still want to.");
         item.Owner = CleanTaskOwner(owner);
         item.ModifiedBy = _user.UserId;
         item.ModifiedAtUtc = _clock.UtcNow;

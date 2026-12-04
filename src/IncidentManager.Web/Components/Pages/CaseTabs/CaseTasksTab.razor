@@ -1186,11 +1186,17 @@ else
         _ownerFor = null;
         try
         {
-            await Cases.SetActionItemOwnerAsync(CaseId, t.Id, owner);
+            // The row's owner is replaced, so only if the task is still as the row showed it.
+            await Cases.SetActionItemOwnerAsync(CaseId, t.Id, owner, expectedStamp: t.RowHash ?? "");
             await OnChanged.InvokeAsync();
             Toasts.Success(string.IsNullOrWhiteSpace(owner) ? "Task unassigned"
                 : string.Equals(owner, CurrentUser.UserId, StringComparison.OrdinalIgnoreCase) ? "Task is yours"
                 : $"Task assigned to {Users.DisplayFor(owner)}");
+        }
+        catch (StaleEditException ex)
+        {
+            Toasts.Error(ex.Message);
+            await OnChanged.InvokeAsync();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IncidentManager.Application.Security.ForbiddenException)
         {

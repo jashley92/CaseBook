@@ -42,7 +42,7 @@ public class StaleEditStampTests
         ["RemoveCaseLinkAsync"] = Removes, ["RemoveEntityAsync"] = Removes,
         ["RemoveTechniqueAsync"] = Removes, ["UnlinkAsync"] = Removes, ["UnassignAsync"] = Removes,
         ["AssignAsync"] = Pick, ["ReassignAsync"] = "judged on the case as it stands now (BUG-306): someone already on it keeps their seat",
-        ["SetActionItemOwnerAsync"] = Pick, ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,
+        ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,
         ["SetReportProfileAsync"] = Pick, ["RenumberAsync"] = Pick, ["MoveEventStepAsync"] = "moves one step one place, relative to where it is now",
         ["SaveGraphLayoutAsync"] = "cosmetic node positions, not case content",
         ["CorrectTransitionTimeAsync"] = Pick,
