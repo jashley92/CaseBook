@@ -59,6 +59,11 @@ else
                 </Row>
                 <Empty>No case is removed. To remove one, archive it, then use Actions › Remove case… on the case.</Empty>
             </DataTable>
+            @* BUG-707's rule: a removed restricted case the administrator isn't cleared for is counted, not named. *@
+            @if (_hidden > 0)
+            {
+                <p class="small px-3 py-2 mb-0"><span class="im-badge im-b-warn me-1">@_hidden</span>more removed @(_hidden == 1 ? "case" : "cases") you can't see (restricted). Someone cleared for restricted cases can restore or purge them.</p>
+            }
         </ChildContent>
     </Card>
 
@@ -85,6 +90,7 @@ else
     [Inject] private IncidentManager.Application.Abstractions.IUserDirectory Directory { get; set; } = null!;
 
     private IReadOnlyList<RemovedCaseRow>? _rows;
+    private int _hidden;
     private Guid? _confirming;
     private string? _typed;
     private bool _busy;
@@ -102,8 +108,8 @@ else
     private async Task Reload()
     {
         var load = _loads.Begin();
-        var rows = await Removal.ListAsync();
-        if (_loads.IsCurrent(load)) _rows = rows;
+        var list = await Removal.ListAsync();
+        if (_loads.IsCurrent(load)) (_rows, _hidden) = (list.Rows, list.Hidden);
     }
 
     private async Task Restore(RemovedCaseRow r)
