@@ -261,4 +261,36 @@ public class PastedJsonTests
         f.Repair!.Note.Should().StartWith("Escaped 1 line break,");
         IocImportConverter.Convert(f.Repair.Text).Document!.Summary.Should().Be("said \"stop\"\nthen left");
     }
+
+    // ── cost ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_long_text_of_escapes_with_a_fault_after_it_is_diagnosed_in_linear_time()
+    {
+        // Bug: the repair rescanned the rest of the text for a backslash starting no escape at every escape, so a text of
+        // k escapes cost k times its length, and a large broken import tied up the server for minutes.
+        // A comma missing after it, as in "summary": "\n\n…\n" "extra": 1.
+        var text = Doc("  \"summary\": \"" + string.Concat(Enumerable.Repeat("\\n", 200_000)) + "\" \"extra\": 1");
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var f = FaultOf(text);
+        clock.Stop();
+
+        f.Message.Should().StartWith("This isn't valid JSON.");
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void A_long_text_of_raw_line_breaks_is_repaired_in_linear_time()
+    {
+        // Bug: each change's line was counted from the start of the text, so a text of k raw breaks cost k times its length.
+        var text = Doc("  \"summary\": \"" + string.Concat(Enumerable.Repeat("log line\n", 300_000)) + "\"");
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var f = FaultOf(text);
+        clock.Stop();
+
+        f.Repair!.Note.Should().StartWith("Escaped 300000 line breaks, on lines 4, 5, 6,");
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
 }
