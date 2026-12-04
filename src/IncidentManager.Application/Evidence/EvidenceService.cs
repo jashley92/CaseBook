@@ -468,8 +468,8 @@ public sealed class EvidenceService
         var hold = await HoldAsync(evidenceId, ct);
         try
         {
-            var (evidence, stream) = await OpenHeldAsync(evidenceId, recordDownload, downloadDetails, ct);
-            return (evidence, Held(stream, ref hold));
+            var opened = await OpenHeldAsync(evidenceId, recordDownload, downloadDetails, ct);
+            return (opened.Evidence, Held(opened.Content, ref hold));
         }
         finally { hold?.Dispose(); }
     }
@@ -486,8 +486,9 @@ public sealed class EvidenceService
         return held;
     }
 
-    private async Task<(Domain.Entities.Evidence Evidence, Stream Content)> OpenHeldAsync(
-        Guid evidenceId, bool recordDownload, string? downloadDetails, CancellationToken ct)
+    private readonly record struct Opened(Domain.Entities.Evidence Evidence, Stream Content);
+
+    private async Task<Opened> OpenHeldAsync(Guid evidenceId, bool recordDownload, string? downloadDetails, CancellationToken ct)
     {
         using var db = _factory.CreateDbContext();
         var evidence = await db.Evidence.FirstOrDefaultAsync(e => e.Id == evidenceId, ct)
@@ -519,7 +520,7 @@ public sealed class EvidenceService
                 throw;
             }
         }
-        return (evidence, stream);
+        return new Opened(evidence, stream);
     }
 
     /// <summary>
