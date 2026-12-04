@@ -932,9 +932,9 @@ app.MapGet("/export/program-report.csv", async (
     if (IncidentManager.Application.Dashboards.ProgramPeriod.TryCreate(year, quarter) is not { } period)
         return Results.BadRequest("Unknown quarter.");
     var report = await program.BuildAsync(period, exercises ?? false, ct);
+    // The organization's classification labels, as the program report page shows them, not the built-in names.
     var csv = IncidentManager.Application.Dashboards.ProgramReportService.ToCsv(report,
-        c => c switch { null => "Complex Event", IncidentManager.Domain.Enums.Classification.AdverseEvent => "Adverse Event", var x => x.ToString()! },
-        sevLabels.For);
+        IncidentManager.Web.Components.Shared.Ui.Label, sevLabels.For);
     var fileName = $"program-report-{period.Year}-Q{period.Quarter}.csv";
     await access.RecordArtifactAsync(IncidentManager.Domain.Enums.AccessType.Export, null, fileName, null, ct);
     return Results.File(ExcelCsv(csv), "text/csv", fileName);
