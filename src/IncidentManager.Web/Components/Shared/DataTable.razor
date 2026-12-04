@@ -3,6 +3,7 @@
    a row that opens on click (OnRowClick; the row should still hold a link for the keyboard), and row actions that show on
    hover and keyboard focus (always, on a touch screen) instead of a column of buttons on every row. *@
 @typeparam TItem
+@inject NavigationManager Nav
 
 <div class="im-c-table-wrap @Class">
     <table class="table table-sm align-middle im-c-table @(OnRowClick.HasDelegate ? "is-clickable" : "")">
@@ -61,14 +62,29 @@
     [Parameter] public int Page { get; set; } = 1;
     [Parameter] public EventCallback<int> OnPage { get; set; }
 
+    /// <summary>BUG-724: the query parameter the page shown is kept in (client-side paging), so Back from a row, a reload or
+    /// a copied link opens the same page. Left out of the address on the first page. Null: the page isn't kept.</summary>
+    [Parameter] public string? PageKey { get; set; }
+
     private int _page = 1;
     private int _seenCount = -1;
     private bool External => OnPage.HasDelegate;
 
     // A different set of rows (a filter changed) starts again at the first page; a live refresh of the same set keeps it.
+    // BUG-724: the first rows shown open on the page the address names.
     protected override void OnParametersSet()
     {
-        if (_seenCount != Items.Count) { if (_seenCount >= 0 && !External) _page = 1; _seenCount = Items.Count; }
+        if (_seenCount == Items.Count) return;
+        if (!External && PageKey is not null && _seenCount <= 0 && Items.Count > 0) _page = AddressPage();
+        else if (_seenCount >= 0 && !External) _page = 1;
+        _seenCount = Items.Count;
+    }
+
+    private int AddressPage()
+    {
+        var at = Nav.Uri.IndexOf('?');
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(at < 0 ? "" : Nav.Uri[at..].Split('#')[0]);
+        return query.TryGetValue(PageKey!, out var v) && QueryValue.Int(v.ToString()) is int n and > 1 ? n : 1;
     }
     private int Total => External ? TotalCount ?? Items.Count : Items.Count;
     private int Pages => Math.Max(1, (Total + PageSize - 1) / PageSize);
@@ -82,7 +98,12 @@
     {
         page = Math.Clamp(page, 1, Pages);
         if (External) await OnPage.InvokeAsync(page);
-        else _page = page;
+        else
+        {
+            _page = page;
+            // BUG-724: in place, as the page's filters are.
+            if (PageKey is not null) PageAddress.Remember(Nav, new Dictionary<string, object?> { [PageKey] = page > 1 ? page : null });
+        }
     }
 
     private Task RowClicked(TItem item) => OnRowClick.HasDelegate ? OnRowClick.InvokeAsync(item) : Task.CompletedTask;

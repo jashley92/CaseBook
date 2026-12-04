@@ -104,7 +104,7 @@
                     {
                         @* FR-57 / UX-53: the case leads with its title; the number sits small under it, cut with an ellipsis, so the table
                            fits beside the side column. UX-62: the row opens the case; the preview shows on hover and focus. *@
-                        <DataTable TItem="DeskCase" Items="_desk.Cases" Label="Your cases" Key="c => c.Id" Class="im-desk-cases"
+                        <DataTable TItem="DeskCase" Items="_desk.Cases" Label="Your cases" PageKey="page" Key="c => c.Id" Class="im-desk-cases"
                                    OnRowClick="c => Nav.NavigateTo(CaseHref(c.Id))">
                             <Header><th>Case</th><th>State</th><th>Phase</th><th>You</th><th>Next for you</th><th>Since you looked</th></Header>
                             <Row Context="c">

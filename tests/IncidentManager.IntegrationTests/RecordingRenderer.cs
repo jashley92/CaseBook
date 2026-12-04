@@ -44,6 +44,9 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
 
     public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
 
+    /// <summary>The address the page is at, as the components see it.</summary>
+    public NavigationManager Nav { get; } = services.GetRequiredService<NavigationManager>();
+
     /// <summary>Each value a render would set on a box in the browser, in order.</summary>
     public List<string?> ValuesSent { get; } = [];
 
@@ -161,6 +164,27 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
                 return;
             }
             throw new InvalidOperationException($"No {label} button.");
+        });
+        await handled;
+    }
+
+    /// <summary>Clicks the button whose <c>aria-label</c> is <paramref name="label"/> (an icon button).</summary>
+    public async Task ClickLabelled(string label)
+    {
+        Task handled = Task.CompletedTask;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            var frames = Frames();
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var frame = frames[i].Frame;
+                if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "button") continue;
+                var attributes = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute).ToList();
+                if (!attributes.Any(f => f.Frame.AttributeName == "aria-label" && f.Frame.AttributeValue as string == label)) continue;
+                handled = DispatchEventAsync(attributes.First(f => f.Frame.AttributeName == "onclick").Frame.AttributeEventHandlerId, null, new MouseEventArgs());
+                return;
+            }
+            throw new InvalidOperationException($"No button labelled {label}.");
         });
         await handled;
     }

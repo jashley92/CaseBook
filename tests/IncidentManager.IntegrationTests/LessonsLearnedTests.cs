@@ -280,6 +280,27 @@ public sealed class LessonsLearnedTests : IDisposable
         (await svc.GetRegisterAsync(new RegisterFilter(RegisterScope.All, Search: "tabletop", IncludeExercises: true))).Rows.Should().ContainSingle();
     }
 
+    // BUG-725: a search that matches nothing says how many of the scope's actions it hides, not that there are none.
+    [Fact]
+    public async Task The_register_counts_the_actions_its_search_hides_in_the_scope()
+    {
+        var real = await NewCaseAsync("Hidden Case");
+        var svc = Lessons();
+        await svc.AddActionAsync(real, Action("Rotate the keys", _clock.UtcNow.AddDays(10)));
+        await svc.AddActionAsync(real, Action("Patch the VPN", _clock.UtcNow.AddDays(10)));
+        var done = await svc.AddActionAsync(real, Action("Done"));
+        await svc.UpdateActionAsync(real, done, Action("Done") with { Status = ImprovementActionStatus.Completed, OutcomeNote = "Done." });
+
+        var none = await svc.GetRegisterAsync(new RegisterFilter(Search: "nothing like it"));
+        none.Rows.Should().BeEmpty();
+        none.Hidden.Should().Be(2, "the two open actions are hidden by the search; the closed one isn't in Open");
+
+        var one = await svc.GetRegisterAsync(new RegisterFilter(Search: "rotate"));
+        one.Hidden.Should().Be(1);
+        (await svc.GetRegisterAsync(new RegisterFilter())).Hidden.Should().Be(0, "nothing narrows the default register");
+        (await svc.GetRegisterAsync(new RegisterFilter(RegisterScope.All, Search: "nothing like it"))).Hidden.Should().Be(3);
+    }
+
     [Fact]
     public async Task The_register_csv_neutralises_formula_injection()
     {

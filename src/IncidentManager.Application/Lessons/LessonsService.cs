@@ -50,7 +50,9 @@ public sealed record ImprovementActionRegisterRow(
 /// <summary>Program-level counts across every visible case (independent of the scope filter).</summary>
 public sealed record RegisterSummary(int Open, int PastTarget, int CompletedLast12Months, int NotPursuedLast12Months);
 
-public sealed record ImprovementActionRegister(IReadOnlyList<ImprovementActionRegisterRow> Rows, RegisterSummary Summary);
+/// <summary>The register's rows and counts. BUG-725: <paramref name="Hidden"/> is how many of the scope's actions the search
+/// and the team leave out, so a register they narrow to nothing can say so rather than that there are none.</summary>
+public sealed record ImprovementActionRegister(IReadOnlyList<ImprovementActionRegisterRow> Rows, RegisterSummary Summary, int Hidden = 0);
 
 /// <summary>
 /// Post-incident review + improvement-action register (E-26 / PROD-41). Per case: one structured
@@ -307,13 +309,18 @@ public sealed class LessonsService
         using var db = _factory.CreateDbContext();
         var cases = db.Cases.AsNoTracking().ForUser(_user);
         if (!filter.IncludeExercises) cases = cases.ExcludingExercises();
-        if (filter.Team is { } team) cases = cases.InTeam(team);   // CAP-36 review: the Program page's team, carried through
 
-        var rows = await (
-                from a in db.ImprovementActions.AsNoTracking()
-                join c in cases on a.CaseId equals c.Id
-                select new { Action = a, c.CaseNumber, c.Title, c.Classification, c.IsExercise })
+        // CAP-36 review: the Program page's team, carried through. BUG-725: each row says whether it's in the team, so the
+        // actions the team leaves out are counted with those the search leaves out.
+        var joined = from a in db.ImprovementActions.AsNoTracking()
+                     join c in cases on a.CaseId equals c.Id
+                     select new { a, c };
+        var teamIds = filter.Team is { } team ? cases.InTeam(team).Select(c => c.Id) : null;
+        var read = await (teamIds is null
+                ? joined.Select(x => new { Action = x.a, x.c.CaseNumber, x.c.Title, x.c.Classification, x.c.IsExercise, InTeam = true })
+                : joined.Select(x => new { Action = x.a, x.c.CaseNumber, x.c.Title, x.c.Classification, x.c.IsExercise, InTeam = teamIds.Contains(x.c.Id) }))
             .ToListAsync(ct);
+        var rows = read.Where(r => r.InTeam).ToList();
 
         var now = _clock.UtcNow;
         var yearAgo = now.AddMonths(-12);
@@ -324,14 +331,15 @@ public sealed class LessonsService
             NotPursuedLast12Months: rows.Count(r => r.Action.Status == ImprovementActionStatus.NotPursued && r.Action.ClosedAtUtc >= yearAgo));
 
         var search = filter.Search?.Trim();
+        bool InScope(ImprovementAction a) => filter.Scope switch
+        {
+            RegisterScope.Open => !a.IsClosed,
+            RegisterScope.PastTarget => a.IsPastTarget(now),
+            RegisterScope.Closed => a.IsClosed,
+            _ => true
+        };
         var list = rows
-            .Where(r => filter.Scope switch
-            {
-                RegisterScope.Open => !r.Action.IsClosed,
-                RegisterScope.PastTarget => r.Action.IsPastTarget(now),
-                RegisterScope.Closed => r.Action.IsClosed,
-                _ => true
-            })
+            .Where(r => InScope(r.Action))
             .Select(r => new ImprovementActionRegisterRow(ToView(r.Action, now), r.CaseNumber, r.Title, r.Classification, r.IsExercise))
             .Where(r => string.IsNullOrEmpty(search) || Matches(r, search))
             .OrderBy(r => r.Action.Status.IsClosed())
@@ -339,7 +347,7 @@ public sealed class LessonsService
             .ThenBy(r => r.CaseNumber, StringComparer.Ordinal)
             .ToList();
 
-        return new ImprovementActionRegister(list, summary);
+        return new ImprovementActionRegister(list, summary, Hidden: read.Count(r => InScope(r.Action)) - list.Count);
     }
 
     /// <summary>The register as CSV (formula-injection safe, S-01). Markdown fields are flattened to plain text.</summary>
