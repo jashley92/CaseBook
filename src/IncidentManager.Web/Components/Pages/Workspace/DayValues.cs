@@ -8,7 +8,7 @@ namespace IncidentManager.Web.Components.Pages.Workspace;
 /// </summary>
 public static class DayValues
 {
-    public static readonly TimeSpan EndOfDay = new(23, 59, 0);
+    public static readonly TimeSpan EndOfDay = Application.Abstractions.ZonedDays.EndOfDay;
 
     public static DateTimeOffset ToUtc(DateTime date, TimeOnly? time, TimeZoneInfo viewer, TimeZoneInfo organization) =>
         time is { } t

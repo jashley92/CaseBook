@@ -13,6 +13,9 @@ public interface IOrganizationTimeZone
 /// <summary>Calendar days in a given time zone, as UTC instants.</summary>
 public static class ZonedDays
 {
+    /// <summary>WF-64: the time of day a value picked as a bare date (no time) is stored at, on the organization's calendar.</summary>
+    public static readonly TimeSpan EndOfDay = new(23, 59, 0);
+
     /// <summary>The instant <paramref name="day"/> begins at local midnight in <paramref name="zone"/>.</summary>
     public static DateTimeOffset StartUtc(DateOnly day, TimeZoneInfo zone)
     {

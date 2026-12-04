@@ -75,7 +75,7 @@ public sealed record ReportActionItemRow(string Title, string? Owner, DateTimeOf
     /// A due with a time prints its UTC instant.
     /// </summary>
     public string Due => DueAtUtc is not { } v ? ""
-        : v.TimeOfDay == new TimeSpan(23, 59, 0) ? v.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+        : v.TimeOfDay == Abstractions.ZonedDays.EndOfDay ? v.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
         : v.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
 }
 public sealed record ReportAssignmentRow(string User, string Role);

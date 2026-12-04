@@ -97,8 +97,8 @@ public sealed class CaseActionDraft
         var isCall = stored is MaterialityStatus.Material or MaterialityStatus.NotMaterial;
         MaterialityStatus = stored == MaterialityStatus.Undetermined ? MaterialityStatus.UnderReview : stored;
         _materialityCall = isCall ? stored : null;
-        _materialityNow = ToMinute(WallClock.ToWall(now, zone));
-        _materialityCallOn = isCall && decidedOnUtc is { } d ? ToMinute(WallClock.ToWall(d, zone)) : null;
+        _materialityNow = WallClock.ToMinute(WallClock.ToWall(now, zone));
+        _materialityCallOn = isCall && decidedOnUtc is { } d ? WallClock.ToMinute(WallClock.ToWall(d, zone)) : null;
         MaterialityDecidedOn = _materialityCallOn ?? _materialityNow;
         MaterialityDecidedOnRecorded = isCall ? decidedOnUtc : null;
     }
@@ -120,7 +120,6 @@ public sealed class CaseActionDraft
 
     private MaterialityStatus? _materialityCall;
     private DateTime? _materialityCallOn, _materialityNow;
-    private static DateTime ToMinute(DateTime wall) => wall.AddSeconds(-wall.Second).AddMilliseconds(-wall.Millisecond);
 
     public string? MaterialityRationale { get; set; }
     public string? MaterialityBaseline { get; set; }

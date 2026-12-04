@@ -40,7 +40,7 @@ public sealed record PastedJsonRepair(string Text, string Note, string Label);
 /// </summary>
 public static class PastedJson
 {
-    private static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+    internal static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
     // How much of the line either side of the trouble is shown.
     private const int Around = 50;

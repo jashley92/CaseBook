@@ -190,7 +190,7 @@ public sealed class CaseImportService
     private static int MarkDueDays(string json, CaseImportDocument doc)
     {
         if (doc.ActionItems is not { Count: > 0 } tasks) return 0;
-        using var d = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        using var d = JsonDocument.Parse(json, PastedJson.Options);
         var marked = 0;
         foreach (var p in d.RootElement.EnumerateObject())
         {
@@ -218,7 +218,7 @@ public sealed class CaseImportService
     {
         try
         {
-            using var d = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            using var d = JsonDocument.Parse(json, PastedJson.Options);
             if (d.RootElement.ValueKind != JsonValueKind.Object) return null;
             foreach (var p in d.RootElement.EnumerateObject())
                 if (string.Equals(p.Name, "timeZone", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
@@ -1518,7 +1518,7 @@ public sealed class CaseImportService
                 Title = title!,
                 Owner = Clamp(a.Owner, MaxOwner, "Task owner", p.Warnings),
                 DueAtUtc = a.DueDay is { } day   // a bare date is the end of that day on the organization's calendar (WF-64)
-                    ? CaseImportJson.UtcUnlessStated.InZone(day.ToDateTime(new TimeOnly(23, 59)), organization ?? TimeZoneInfo.Utc)
+                    ? CaseImportJson.UtcUnlessStated.InZone(day.ToDateTime(TimeOnly.FromTimeSpan(ZonedDays.EndOfDay)), organization ?? TimeZoneInfo.Utc)
                     : a.DueAtUtc
             });
         }

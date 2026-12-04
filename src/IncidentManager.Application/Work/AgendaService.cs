@@ -177,15 +177,12 @@ public sealed class AgendaService
         if (d < now) return AgendaBucketKind.Overdue;
 
         var today = ZonedDays.Of(now, zone);
-        var day = organization is not null && TimeZoneInfo.ConvertTime(d, organization).TimeOfDay == BareDateDue
+        var day = organization is not null && TimeZoneInfo.ConvertTime(d, organization).TimeOfDay == ZonedDays.EndOfDay
             ? ZonedDays.Of(d, organization)
             : ZonedDays.Of(d, zone);
         var ahead = day.DayNumber - today.DayNumber;
         return ahead <= 0 ? AgendaBucketKind.Today : ahead < 7 ? AgendaBucketKind.ThisWeek : AgendaBucketKind.Later; // through end of the week ahead
     }
-
-    // WF-64: the time of day a due picked without a time is stored at, on the organization's calendar (DayValues.EndOfDay).
-    private static readonly TimeSpan BareDateDue = new(23, 59, 0);
 
     private bool MatchesOwner(string? owner, string? ownerFilter)
     {
