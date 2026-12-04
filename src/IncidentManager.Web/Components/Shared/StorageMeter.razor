@@ -42,7 +42,7 @@
             <span>The store's disk</span>
             <span class="sm-of">@EvidenceRoom.Size(total) in all</span>
         </div>
-        <div class="sm-track sm-stack" role="img"
+        <div class="sm-track" role="img"
              aria-label="@($"The store's disk: {EvidenceRoom.Size(Use.UsedBytes)} evidence, {EvidenceRoom.Size(other)} other files, {EvidenceRoom.Size(usable)} free for evidence, {EvidenceRoom.Size(reserve)} kept free")">
             <div class="sm-seg sm-evidence" style="width:@Css(Fraction(Use.UsedBytes, total))"></div>
             <div class="sm-seg sm-other" style="width:@Css(Fraction(other, total))"></div>

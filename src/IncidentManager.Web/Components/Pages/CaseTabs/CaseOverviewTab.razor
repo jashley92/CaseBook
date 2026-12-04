@@ -97,7 +97,7 @@
     @if (Section == "Briefing" && Case.Phase == CasePhase.Closed)
     {
     var recent = RecentOnTimeline();
-    <section class="im-ov-sec" id="ov-recent" aria-labelledby="ov-recent-h">
+    <section id="ov-recent" aria-labelledby="ov-recent-h">
         <div class="im-ov-head">
             @if (Case.Phase == CasePhase.Closed)
             {
@@ -139,7 +139,7 @@
 
     @if (Section == "Impact")
     {
-    <section class="im-ov-sec" id="ov-impact" aria-labelledby="ov-impact-h">
+    <section id="ov-impact" aria-labelledby="ov-impact-h">
         <div class="im-ov-head">
             <h2 class="im-ov-h" id="ov-impact-h">Scope and impact</h2>
             <AuthorizeView Policy="@Policies.EditCases" Context="ie">
@@ -224,7 +224,7 @@
     {
         @if (_deadlines is { Enabled: true })
         {
-            <section class="im-ov-sec" id="ov-notify" aria-labelledby="ov-notify-h">
+            <section id="ov-notify" aria-labelledby="ov-notify-h">
                 <div class="im-ov-head">
                     <h2 class="im-ov-h" id="ov-notify-h">Notification</h2>
                     @if (_deadlines.Headline is { } hl)
@@ -234,7 +234,7 @@
                         </span>
                     }
                 </div>
-                <div class="im-sec-body">
+                <div>
                     <WhyThisMatters Class="mb-2">
                         Regulators set short, fixed notice windows. NYDFS Part 500, for example, expects notice within 72 hours of
                         determining a reportable cybersecurity incident. Each jurisdiction's clock comes from the data elements in the
@@ -370,7 +370,7 @@
 
         @if (ReadinessEval is { } rg)
         {
-            <section class="im-ov-sec" id="ov-gate" aria-labelledby="ov-gate-h">
+            <section id="ov-gate" aria-labelledby="ov-gate-h">
                 <div class="im-ov-head">
                     <h2 class="im-ov-h" id="ov-gate-h">Next gate: @StageGateTriggers.Label(rg.Trigger)</h2>
                     <div class="d-flex align-items-center gap-2 ms-auto">
@@ -396,7 +396,7 @@
         }
 
 
-    <section class="im-ov-sec" id="ov-details" aria-labelledby="ov-details-h">
+    <section id="ov-details" aria-labelledby="ov-details-h">
         <div class="im-ov-head">
             <h2 class="im-ov-h" id="ov-details-h">Case record</h2>
             <AuthorizeView Policy="@Policies.EditCases" Context="ed">
@@ -538,7 +538,7 @@
                     <span class="im-chip im-chip-tac @(t.IsTagged ? "" : "im-chip-derived")" style="--tac:@Ui.TacticColor(t.Tactic)" title="@(t.TechniqueId + (string.IsNullOrWhiteSpace(t.Name) ? "" : ": " + t.Name) + " · " + Ui.Label(t.Tactic) + origin)">
                         <a href="https://attack.mitre.org/techniques/@(t.TechniqueId.Replace('.', '/'))/" target="_blank" rel="noopener noreferrer"><code>@t.TechniqueId</code></a>
                         @if (t.Tactic != MitreTactic.Unspecified) { <span class="im-chip-role">@Ui.Label(t.Tactic)</span> }
-                        @if (t.FromChain) { <span class="bi bi-link-45deg" aria-label="On the attack chain"></span> }
+                        @if (t.FromChain) { <span class="bi bi-link-45deg" role="img" aria-label="On the attack chain"></span> }
                         @if (t.TagId is { } tagId)
                         {
                             <AuthorizeView Policy="@Policies.EditCases" Context="tq">

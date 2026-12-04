@@ -1,0 +1,13 @@
+{
+  "name": "casebook-a11y",
+  "private": true,
+  "description": "The accessibility scan (axe-core) and layout guard: every page of the seeded demo, in Chromium.",
+  "type": "module",
+  "scripts": {
+    "scan": "node scan.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.65.1"
+  }
+}

@@ -1,0 +1,18 @@
+[
+  { "class": "im-trap", "reason": "A hook: modal-a11y.js finds the dialog that traps focus by it (UX-01)" },
+  { "class": "im-own-keys", "reason": "A hook: keymap.js leaves the keys to a panel that handles its own (CaseWorkspace.Keyboard.cs)" },
+  { "class": "im-action-host", "reason": "A hook: keymap.js and CaseWorkspace.Dialogs.cs find the case's action sheet by it" },
+  { "class": "atk-field", "reason": "A hook: tools/screenshots/capture.mjs numbers the ATT&CK field by it in the docs' annotated shot" },
+  { "class": "bold", "reason": "EasyMDE names each toolbar button by its action; the toolbar is styled as a whole" },
+  { "class": "italic", "reason": "EasyMDE's toolbar button name" },
+  { "class": "heading", "reason": "EasyMDE's toolbar button name" },
+  { "class": "ul", "reason": "EasyMDE's toolbar button name" },
+  { "class": "ol", "reason": "EasyMDE's toolbar button name" },
+  { "class": "indent", "reason": "EasyMDE's toolbar button name" },
+  { "class": "outdent", "reason": "EasyMDE's toolbar button name" },
+  { "class": "quote", "reason": "EasyMDE's toolbar button name" },
+  { "class": "code", "reason": "EasyMDE's toolbar button name" },
+  { "class": "link", "reason": "EasyMDE's toolbar button name" },
+  { "class": "tag-entity", "reason": "EasyMDE's toolbar button name (markdown-editor.js's tag-an-entity button)" },
+  { "class": "preview", "reason": "EasyMDE's toolbar button name" }
+]

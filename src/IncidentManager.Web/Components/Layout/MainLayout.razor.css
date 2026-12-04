@@ -4,9 +4,10 @@
     flex-direction: column;
 }
 
-main {
+/* The column beside the sidebar: the banners, the top bar (<header>) and the page (<main>). */
+.im-main {
     flex: 1;
-    /* Without this a wide table or code block widens main instead of scrolling inside it, and the flex row
+    /* Without this a wide table or code block widens the column instead of scrolling inside it, and the flex row
        shrinks the sidebar to make room (nav labels wrap). */
     min-width: 0;
 }
@@ -66,7 +67,7 @@ main {
         height: 100vh;
         position: sticky;
         top: 0;
-        transition: width 0.15s ease;
+        transition: width var(--im-move-base) var(--im-ease);
     }
 
     /* Collapsed-to-icons state (persisted in localStorage, applied before paint by theme-init.js). */
@@ -79,7 +80,7 @@ main {
     .top-row {
         position: sticky;
         top: 0;
-        z-index: 1020;
+        z-index: var(--im-z-topbar);
     }
 
     .top-row.auth ::deep a:first-child {
@@ -88,7 +89,8 @@ main {
         width: 0;
     }
 
-    .top-row, article {
+    .top-row, .content {
+
         padding-left: 2rem !important;
         padding-right: 1.5rem !important;
     }
@@ -103,7 +105,7 @@ main {
     padding: 0.6rem 1.25rem 0.7rem 1.25rem;
     position: fixed;
     width: 100%;
-    z-index: 1000;
+    z-index: var(--im-z-error-bar);
 }
 
     #blazor-error-ui .dismiss {
