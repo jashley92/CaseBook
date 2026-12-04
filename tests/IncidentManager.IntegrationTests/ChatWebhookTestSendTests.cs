@@ -39,6 +39,20 @@ public sealed class ChatWebhookTestSendTests
     }
 
     [Fact]
+    public async Task A_refused_url_counts_as_a_failure_on_the_delivery_card()
+    {
+        // An http:// URL set in server config was refused on every post but never recorded, so Diagnostics showed no failure.
+        var health = new DeliveryHealth(new FixedClock(new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.Zero)));
+        var chat = new ChatWebhookNotifier(new StubFactory(HttpStatusCode.OK),
+            new TestOptionsMonitor<ChatOptions>(new ChatOptions { Enabled = true, WebhookUrl = "http://hooks.example.com/abc", MaxAttempts = 1 }),
+            new LiteralSecrets(), NullLogger<ChatWebhookNotifier>.Instance, health: health);
+
+        await chat.SendAsync(Msg);
+
+        health.Snapshot()[DeliveryHealth.Chat].LastFailure.Should().Contain("refused").And.NotContain("hooks.example.com");
+    }
+
+    [Fact]
     public async Task Notification_posts_still_never_throw()
     {
         var act = () => Notifier(HttpStatusCode.InternalServerError).SendAsync(Msg);

@@ -269,10 +269,14 @@ public sealed class ApiTokenService
         // WF-47: a system token acts as apitoken:<slug>, so two active tokens whose names slug alike ("Splunk SOAR" and
         // "Splunk-SOAR", or "Splunk" and "splunk") would share one identity in the audit trail, the import review and the
         // retry dedupe. Compared by the identity, not the exact name (which SQLite compares case-sensitively).
+        // An expired token no longer signs in, so it doesn't hold the name either (expiry filtered in memory, as SQLite
+        // can't compare DateTimeOffset).
         var owner = "apitoken:" + Slug(name);
-        var clash = await db.ApiTokens.AsNoTracking()
+        var now = _clock.UtcNow;
+        var clash = (await db.ApiTokens.AsNoTracking()
             .Where(t => t.Kind == ApiTokenKind.System && t.RevokedAtUtc == null && t.OwnerUserId == owner)
-            .Select(t => t.Name).FirstOrDefaultAsync(ct);
+            .ToListAsync(ct))
+            .Where(t => t.IsActive(now)).Select(t => t.Name).FirstOrDefault();
         if (clash is not null)
             throw new ArgumentException(string.Equals(clash, name, StringComparison.Ordinal)
                 ? $"An active system token named '{name}' already exists."

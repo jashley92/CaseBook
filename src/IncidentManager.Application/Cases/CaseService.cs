@@ -3744,11 +3744,17 @@ public sealed class CaseService
     }
 
     /// <summary>F-12: approves a pending release (never by the requester), which lifts the hold.</summary>
-    public async Task ApproveLegalHoldReleaseAsync(Guid id, CancellationToken ct = default)
+    /// <param name="expectedStamp">The request as the approver read it (<see cref="Case.LegalHoldReleaseConcurrencyStamp"/>);
+    /// a request withdrawn or replaced since is refused with <see cref="StaleEditException"/>, so no one approves a reason
+    /// they never saw. Null skips the check.</param>
+    public async Task ApproveLegalHoldReleaseAsync(Guid id, string? expectedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedStamp is not null && c.LegalHoldReleaseConcurrencyStamp() != expectedStamp)
+            throw new StaleEditException(c.LegalHoldReleaseConcurrencyStamp(),
+                "The release request changed since you read it, so the hold wasn't released. Read the current request and try again.");
         c.ApproveLegalHoldRelease(_user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
         _siem?.Emit(Security.SecurityEvents.LegalHold(false, _user.UserId, _user.UserPrincipalName, c.CaseNumber));

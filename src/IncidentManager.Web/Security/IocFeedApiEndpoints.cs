@@ -16,7 +16,7 @@ namespace IncidentManager.Web.Security;
 /// never appear, and each indicator keeps its TLP marking (WF-37/79).
 /// </summary>
 /// <remarks>
-/// A scheduled pull stays cheap two ways: <c>?since=</c> (ISO 8601) asks only for indicators added or changed since then, and
+/// A scheduled pull stays cheap two ways: <c>?since=</c> (ISO 8601) asks only for indicators added or changed (or come into view, their case changed) since then, and
 /// the weak ETag answers a pull that would get the same feed again with 304 and no body. <c>If-Modified-Since</c> isn't
 /// honoured: an indicator leaving the feed (removed, cleared, its case restricted) leaves no newer time behind, so a date
 /// can't say the feed is unchanged. Each pull with a body is an export: the access log and SIEM 5304. A 304 sends nothing,

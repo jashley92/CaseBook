@@ -9,24 +9,39 @@ namespace IncidentManager.Application.Notifications;
 
 /// <summary>BUG-101: an alert email that was given up after its retries, as the banner and the case notice show it.</summary>
 public sealed record UndeliveredAlert(Guid Id, string Kind, Guid? CaseId, string? CaseNumber, string Subject,
-    IReadOnlyList<string> Recipients, DateTimeOffset FirstFailedAtUtc, DateTimeOffset GaveUpAtUtc, int Retries);
+    IReadOnlyList<string> Recipients, DateTimeOffset FirstFailedAtUtc, DateTimeOffset GaveUpAtUtc, int Retries,
+    bool OnRestrictedCase = false);   // listed without its case: the viewer isn't cleared for it
 
 /// <summary>
-/// BUG-101: the breach-escalation and integrity-alarm emails that never went. Administrators see every one (the banner)
-/// and can mark one handled once they've sent it some other way; a breach escalation also shows on its case, to anyone
-/// who can see the case, so the team knows Legal may not have heard.
+/// BUG-101: the breach-escalation and integrity-alarm emails that never went. Administrators see every one (the banner;
+/// one on a restricted case they aren't cleared for without its case) and can mark one handled once they've sent it some
+/// other way; a breach escalation also shows on its case, to anyone who can see the case, so the team knows Legal may not
+/// have heard.
 /// </summary>
 public sealed class UndeliveredAlertService(IAppDbContextFactory factory, ICurrentUser user, IClock clock, IAuditWriter audit,
     ISecurityEventSink? siem = null)
 {
-    /// <summary>Every undelivered alert not yet marked handled. Administrators only; empty for anyone else.</summary>
+    /// <summary>
+    /// Every undelivered alert not yet marked handled. Administrators only; empty for anyone else. Administer alone doesn't
+    /// clear anyone for restricted matters (BUG-707's rule), so one on a case outside the caller's need-to-know is listed
+    /// without its case number, link or subject: they still learn it never went, who it was for, and can mark it handled.
+    /// </summary>
     public async Task<IReadOnlyList<UndeliveredAlert>> ListAsync(CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) return [];
         using var db = factory.CreateDbContext();
-        return (await db.AlertDeliveries.AsNoTracking().Where(a => a.GaveUpAtUtc != null && a.DismissedAtUtc == null)
-            .ToListAsync(ct)).OrderBy(a => a.FirstFailedAtUtc).Select(View).ToList();
+        var alerts = await db.AlertDeliveries.AsNoTracking().Where(a => a.GaveUpAtUtc != null && a.DismissedAtUtc == null)
+            .ToListAsync(ct);
+        var caseIds = alerts.Where(a => a.CaseId != null).Select(a => a.CaseId!.Value).Distinct().ToList();
+        var cleared = await db.ClearedCaseIdsAsync(user, caseIds, ct);
+        return alerts.OrderBy(a => a.FirstFailedAtUtc)
+            .Select(a => a.CaseId is { } id && !cleared.Contains(id) ? Hidden(View(a)) : View(a)).ToList();
     }
+
+    private static UndeliveredAlert Hidden(UndeliveredAlert a) => a with
+    {
+        CaseId = null, CaseNumber = null, Subject = "(on a restricted case you aren't cleared for)", OnRestrictedCase = true,
+    };
 
     /// <summary>The undelivered breach escalation for a case the caller can see, if there is one.</summary>
     public async Task<IReadOnlyList<UndeliveredAlert>> ForCaseAsync(Guid caseId, CancellationToken ct = default)

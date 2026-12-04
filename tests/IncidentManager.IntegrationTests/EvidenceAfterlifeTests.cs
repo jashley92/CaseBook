@@ -309,4 +309,31 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         cleared.Rows.Select(r => r.EvidenceId).Should().BeEquivalentTo([plain, secret]);
         cleared.NotClearedCount.Should().Be(0);
     }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task An_administrator_not_cleared_for_restricted_cases_sees_only_a_count_of_their_evidence_drift(string provider)
+    {
+        // Diagnostics listed every at-rest finding with its case number and file name to any administrator; a custom role
+        // with Administer but not ViewRestricted now sees a restricted case's findings only as a count (BUG-707's rule).
+        using var db = Open(provider);
+        var open = await OpenCaseAsync(db, "Open matter");
+        var hr = await OpenCaseAsync(db, "HR matter");
+        await Cases(db).SetRestrictedAsync(hr, true, "HR matter");
+        IncidentManager.Application.Integrity.EvidenceDrift Drift(Guid caseId, string number, string file) =>
+            new(Guid.NewGuid(), caseId, number, file, "abc", null, IncidentManager.Application.Integrity.EvidenceDriftKind.Missing, "gone");
+        var plain = Drift(open, await RowCaseNumberAsync(db, open), "notes.txt");
+        var secret = Drift(hr, await RowCaseNumberAsync(db, hr), "CEO_termination_letter.pdf");
+        var store = new IncidentManager.Application.Integrity.EvidenceDrift(Guid.Empty, Guid.Empty, null, "(the evidence store)", "", null,
+            IncidentManager.Application.Integrity.EvidenceDriftKind.StoreUnreachable, "down");
+        var itAdmin = new TestCurrentUser { UserId = "it-admin", PermissionSet = [Permission.Administer, Permission.ViewCases] };
+
+        var seen = await Evidence(db, itAdmin).VisibleDriftsAsync([plain, secret, store]);
+        seen.Shown.Should().BeEquivalentTo([plain, store]);
+        seen.NotClearedCount.Should().Be(1);
+
+        var cleared = await Evidence(db).VisibleDriftsAsync([plain, secret, store]);
+        cleared.Shown.Should().BeEquivalentTo([plain, secret, store]);
+        cleared.NotClearedCount.Should().Be(0);
+    }
 }

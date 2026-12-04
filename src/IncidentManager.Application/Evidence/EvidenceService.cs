@@ -54,6 +54,23 @@ public sealed class EvidenceService
     }
 
     /// <summary>
+    /// The evidence-at-rest findings the caller may read. The verifier checks every case's files, restricted ones too, and
+    /// Administer alone doesn't clear anyone for restricted matters (BUG-707's rule), so a finding on a case outside the
+    /// caller's need-to-know is only counted: its case number and file name aren't shown. Findings about the store or key
+    /// as a whole name no case and are always shown.
+    /// </summary>
+    public async Task<Integrity.VisibleEvidenceDrifts> VisibleDriftsAsync(IReadOnlyList<Integrity.EvidenceDrift> drifts,
+        CancellationToken ct = default)
+    {
+        var caseIds = drifts.Where(d => d.CaseId != Guid.Empty).Select(d => d.CaseId).Distinct().ToList();
+        if (caseIds.Count == 0) return new(drifts, 0);
+        using var db = _factory.CreateDbContext();
+        var cleared = await db.ClearedCaseIdsAsync(_user, caseIds, ct);
+        var shown = drifts.Where(d => d.CaseId == Guid.Empty || cleared.Contains(d.CaseId)).ToList();
+        return new(shown, drifts.Count - shown.Count);
+    }
+
+    /// <summary>
     /// PROD-55: <paramref name="size"/> is the size the browser declared, checked against the limits before any byte is
     /// stored; the bytes actually read are held to the largest file allowed, and checked again once stored.
     /// CAP-08: <paramref name="collected"/> is when, where from and by whom it was collected, checked before any byte is

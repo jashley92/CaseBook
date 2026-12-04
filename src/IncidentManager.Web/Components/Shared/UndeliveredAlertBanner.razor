@@ -26,6 +26,7 @@
                             _ => "Audit-chain integrity alarm",
                         })
                         @if (a.CaseId is { } caseId) { <span>for <a href="@($"cases/{caseId}")"><span class="im-casenum">@a.CaseNumber</span></a></span> }
+                        else if (a.OnRestrictedCase) { <span>for a restricted case you aren't cleared for</span> }
                         to @string.Join(", ", a.Recipients), first tried @TimeDisp.Short(a.FirstFailedAtUtc).
                         <button type="button" class="btn btn-sm btn-light py-0 ms-1" disabled="@_dismissing.Busy" @onclick="() => Dismiss(a.Id)">Mark handled</button>
                     </li>

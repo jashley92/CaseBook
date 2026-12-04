@@ -136,6 +136,40 @@ public sealed class CriticalAlertOutboxTests : IDisposable
     }
 
     [Fact]
+    public async Task An_administrator_not_cleared_for_a_restricted_case_sees_its_undelivered_alert_without_the_case()
+    {
+        // The banner printed every given-up alert's case number to any administrator; a custom role with Administer but not
+        // ViewRestricted now sees one on a restricted case without its number or link (BUG-707's rule), and can still handle it.
+        var open = await SeedCaseAsync();
+        var hr = await SeedCaseAsync("HR-CEO-termination", restricted: true, sequence: 5);
+        await using (var db = Factory().CreateAppDbContext())
+        {
+            AlertDelivery GaveUp(Guid caseId, string number) => new()
+            {
+                Kind = AlertDelivery.BreachEscalation, CaseId = caseId, CaseNumber = number, Recipients = "legal@insurer.example",
+                Subject = $"Case escalated to Breach: {number}", FirstFailedAtUtc = _clock.UtcNow, GaveUpAtUtc = _clock.UtcNow,
+            };
+            db.AlertDeliveries.AddRange(GaveUp(open, "2026-04_Vendor"), GaveUp(hr, "2026-05_HR-CEO-termination"));
+            await db.SaveChangesAsync();
+        }
+        var audit = new ScheduledJobsTests.CapturingAudit();
+        var itAdmin = new TestCurrentUser { UserId = "it-admin", PermissionSet = [Permission.Administer, Permission.ViewCases] };
+
+        var seen = await new UndeliveredAlertService(Factory(), itAdmin, _clock, audit).ListAsync();
+        seen.Should().HaveCount(2, "an administrator still learns it wasn't delivered");
+        seen.Should().ContainSingle(a => a.CaseId == open && a.CaseNumber == "2026-04_Vendor" && !a.OnRestrictedCase);
+        var hidden = seen.Should().ContainSingle(a => a.OnRestrictedCase).Subject;
+        hidden.CaseId.Should().BeNull();
+        hidden.CaseNumber.Should().BeNull();
+        hidden.Subject.Should().NotContain("HR-CEO");
+        hidden.Recipients.Should().Equal(["legal@insurer.example"], "they're who the administrator must tell");
+
+        var cleared = await new UndeliveredAlertService(Factory(), _user, _clock, audit).ListAsync();
+        cleared.Should().Contain(a => a.CaseId == hr && a.CaseNumber == "2026-05_HR-CEO-termination");
+        cleared.Should().NotContain(a => a.OnRestrictedCase);
+    }
+
+    [Fact]
     public async Task A_retry_the_backed_off_relay_never_saw_isnt_counted(/* BUG-608 */)
     {
         var outbox = Outbox();
@@ -190,10 +224,11 @@ public sealed class CriticalAlertOutboxTests : IDisposable
         a.GaveUpAtUtc.Should().BeNull();
     }
 
-    private async Task<Guid> SeedCaseAsync()
+    private async Task<Guid> SeedCaseAsync(string slug = "Vendor", bool restricted = false, int sequence = 4)
     {
         await using var db = Factory().CreateAppDbContext();
-        var c = Case.Open(2026, 4, "Vendor", "Vendor breach", Classification.Breach, Severity.High, CaseOrigin.ThirdParty, "ic1", _clock.UtcNow);
+        var c = Case.Open(2026, sequence, slug, "Vendor breach", Classification.Breach, Severity.High, CaseOrigin.ThirdParty, "ic1", _clock.UtcNow);
+        c.IsRestricted = restricted;
         db.Cases.Add(c);
         await db.SaveChangesAsync();
         return c.Id;

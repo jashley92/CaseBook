@@ -57,3 +57,9 @@ public sealed record EvidenceVerificationResult(
     /// <summary>How many evidence items the store holds (all of them checked, for a run over every file).</summary>
     public int TotalCount => KnownIds?.Count ?? CheckedCount;
 }
+
+/// <summary>
+/// The evidence-at-rest findings one person may read: those on cases their need-to-know reaches, and those about the
+/// store or key as a whole; <see cref="NotClearedCount"/> counts the findings on restricted cases they aren't cleared for.
+/// </summary>
+public sealed record VisibleEvidenceDrifts(IReadOnlyList<EvidenceDrift> Shown, int NotClearedCount);

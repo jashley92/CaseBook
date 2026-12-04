@@ -2426,6 +2426,13 @@ public class Case : AuditableEntity, IHashableEntity
         LegalReferral.IsReferred ? "1" : "0",
         LegalReferral.ReferredToContact, LegalReferral.RegulatoryRelevanceNote);
 
+    /// <summary>Signature of the pending legal-hold release request (requester, time, reason), so an approval is of the
+    /// request the approver read, not one that replaced it meanwhile. See <see cref="ApproveLegalHoldRelease"/>.</summary>
+    public string LegalHoldReleaseConcurrencyStamp() => string.Join(StampSep,
+        LegalHoldReleaseRequestedBy,
+        LegalHoldReleaseRequestedAtUtc?.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) ?? "",
+        LegalHoldReleaseReason);
+
     /// <summary>Signature of the "Materiality determination" editor's fields (status, decision-maker,
     /// decided-on, rationale). See <see cref="RecordMateriality"/>. REL-02: extends the FR-06
     /// optimistic-concurrency check to this think-time modal (which carries a free-text rationale).</summary>

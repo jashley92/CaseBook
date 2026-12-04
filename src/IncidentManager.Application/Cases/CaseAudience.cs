@@ -18,7 +18,7 @@ public static class CaseAudience
         if (!perms.Contains(Permission.ViewCases)) return false;
         if (!isRestricted) return true;
         return perms.Contains(Permission.ViewAllCases) || perms.Contains(Permission.ViewRestricted)
-               || string.Equals(incidentCommander, user.UserId, StringComparison.Ordinal)
-               || assigneeIds.Any(a => string.Equals(a, user.UserId, StringComparison.Ordinal));
+               || Domain.Entities.Case.SameUser(incidentCommander, user.UserId)
+               || assigneeIds.Any(a => Domain.Entities.Case.SameUser(a, user.UserId));
     }
 }

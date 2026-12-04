@@ -88,6 +88,28 @@ public sealed class LegalHoldReleaseTests : IDisposable
     }
 
     [Fact]
+    public async Task An_approval_of_a_request_replaced_since_the_approver_read_it_is_refused()
+    {
+        var (db, svc, id) = await HeldCaseAsync();
+        await using var _ = db;
+
+        await svc.RequestLegalHoldReleaseAsync(id, "Litigation settled");
+        var seen = (await Reload(id)).LegalHoldReleaseConcurrencyStamp();
+
+        // Someone else replaces the request with a different reason before the approver clicks.
+        _user.UserId = "legal3";
+        await svc.RequestLegalHoldReleaseAsync(id, "Different matter");
+
+        _user.UserId = "legal2";
+        await svc.Invoking(s => s.ApproveLegalHoldReleaseAsync(id, seen)).Should().ThrowAsync<StaleEditException>();
+        (await Reload(id)).LegalHold.Should().BeTrue();
+
+        // Approving the request as it now stands works.
+        await svc.ApproveLegalHoldReleaseAsync(id, (await Reload(id)).LegalHoldReleaseConcurrencyStamp());
+        (await Reload(id)).LegalHold.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_request_can_be_withdrawn_and_the_hold_stays()
     {
         var (db, svc, id) = await HeldCaseAsync();

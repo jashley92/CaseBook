@@ -283,6 +283,18 @@ public sealed class ApiTokenTests : IDisposable
     }
 
     [Fact]
+    public async Task An_expired_system_token_doesnt_hold_its_name()
+    {
+        await using var db = NewContext();
+        var svc = NewService(db, Admin());
+        await svc.CreateSystemAsync("Splunk SOAR", ["Analyst"], Day(1));
+        _clock.UtcNow = _clock.UtcNow.AddDays(3);
+
+        var reissued = await svc.CreateSystemAsync("Splunk SOAR", ["Analyst"], Day(30));
+        (await svc.AuthenticateAsync(reissued.Plaintext))!.OwnerUserId.Should().Be("apitoken:splunk-soar");
+    }
+
+    [Fact]
     public async Task Only_an_admin_can_create_a_system_token()
     {
         await using var db = NewContext();
