@@ -385,6 +385,34 @@ public sealed class EvidenceCollectionTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task A_kept_time_the_case_now_rules_out_doesnt_block_editing_where_from_or_by_whom(string provider)
+    {
+        // A file moved from another case, or a case whose activity start was moved later, can hold a collection time
+        // before the case's activity began. Editing only where from or by whom re-checked that untouched time and was refused.
+        var (database, caseId) = await OpenAsync(provider);
+        using var _ = database;
+        Guid id;
+        await using (var s = Bytes("disk"))
+            id = (await Evidence(database).UploadAsync(caseId, "disk.e01", "", s, "Image")).Id;
+        _clock.UtcNow = _clock.UtcNow.AddHours(2);
+        var cases = Cases(database);
+        var at = Began.AddHours(1);
+        (await cases.RecordEvidenceCollectionAsync(caseId, id, new EvidenceCollection(at, "WKS-0142", null), EvidenceCollection.None))
+            .Should().BeTrue();
+        await using (var ctx = database.NewContext())
+            await ctx.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(u => u.SetProperty(c => c.OccurredAtUtc, Began.AddDays(1)));
+
+        var current = EvidenceCollection.Of(await RowAsync(database, id));
+        (await cases.RecordEvidenceCollectionAsync(caseId, id, current with { By = "DFIR vendor" }, current)).Should().BeTrue();
+        ShouldHold(await RowAsync(database, id), at, "WKS-0142", "DFIR vendor");
+
+        // A time that is changed is still held to the case's activity start.
+        var changed = () => cases.RecordEvidenceCollectionAsync(caseId, id, new EvidenceCollection(at.AddMinutes(5), "WKS-0142", "DFIR vendor"));
+        (await changed.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("activity began");
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task Of_two_overlapping_collection_saves_only_the_first_lands(string provider /* BUG-718 */)
     {
         var (database, caseId) = await OpenAsync(provider);

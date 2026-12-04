@@ -4130,8 +4130,12 @@ public sealed class CaseService
             throw new StaleEditException(Evidence.EvidenceCollection.Line(current.AtUtc, current.From, current.By),
                 "Someone else changed how this file was collected while you were editing. Review it, then save yours again if it's still needed.");
         var now = _clock.UtcNow;
-        var (at, from, by) = Domain.Entities.Evidence.CheckCollection(collection.AtUtc, collection.From, collection.By, now,
+        // A kept time isn't checked again: one moved from another case, or set before the activity start was moved later,
+        // would otherwise refuse an edit of only where from or by whom.
+        var keptAt = collection.AtUtc == ev.CollectedAtUtc;
+        var (at, from, by) = Domain.Entities.Evidence.CheckCollection(keptAt ? null : collection.AtUtc, collection.From, collection.By, now,
             times.OccurredAtUtc ?? times.DetectedAtUtc, ev.CreatedAtUtc);
+        if (keptAt) at = ev.CollectedAtUtc;
         if (at == ev.CollectedAtUtc && from == ev.CollectedFrom && by == ev.CollectedBy) return false;
         (ev.CollectedAtUtc, ev.CollectedFrom, ev.CollectedBy) = (at, from, by);
         ev.ModifiedBy = _user.UserId;
