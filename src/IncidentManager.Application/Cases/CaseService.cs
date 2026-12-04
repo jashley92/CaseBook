@@ -1848,13 +1848,20 @@ public sealed class CaseService
 
     public const string SeverityRaiseNeedsReason = "Say why the severity is going up; one line is enough.";
 
+    /// <param name="expectedSeverity">The severity the sheet was opened against (what its raising/lowering wording was
+    /// based on). When the case has moved on since, the change is refused so a colleague's change isn't undone.</param>
     public async Task ChangeSeverityAsync(Guid id, Domain.Enums.Severity severity, string? reason = null,
-        DateTimeOffset? effectiveAtUtc = null, CancellationToken ct = default)
+        DateTimeOffset? effectiveAtUtc = null, Domain.Enums.Severity? expectedSeverity = null, CancellationToken ct = default)
     {
         Require();
         RequireReasonIfBackdated(effectiveAtUtc, reason);
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        // A sheet opened at Medium and applied as High after a colleague raised the case to Critical would lower it
+        // (and skip HR-11's reason check); refuse instead.
+        if (expectedSeverity is { } seen && seen != c.Severity)
+            throw new StaleEditException(c.Severity.ToString(),
+                $"The severity changed to {c.Severity} since this was opened. Reload and try again.");
         // HR-11: going up is a judgement a later reader will want explained (classification already asks for one).
         if (severity > c.Severity && string.IsNullOrWhiteSpace(reason))
             throw new ArgumentException(SeverityRaiseNeedsReason);

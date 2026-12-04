@@ -99,6 +99,26 @@ public sealed class TransitionEffectiveTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_severity_sheet_opened_before_a_colleagues_raise_does_not_lower_it_again()
+    {
+        // A opens the sheet at Medium and picks High; meanwhile B raises the case to Critical. A's apply must not
+        // quietly turn B's raise into a lowering.
+        var svc = NewService();
+        var created = await svc.CreateAsync(Req());
+        var seenByA = (await svc.GetDetailAsync(created.Id))!.Severity;
+
+        await svc.ChangeSeverityAsync(created.Id, Severity.Critical, "B: exfiltration confirmed");
+
+        var act = () => svc.ChangeSeverityAsync(created.Id, Severity.High, "A: second mailbox", expectedSeverity: seenByA);
+        await act.Should().ThrowAsync<StaleEditException>().WithMessage("*Critical*");
+        (await svc.GetDetailAsync(created.Id))!.Severity.Should().Be(Severity.Critical);
+
+        // Applied again against what the case is now, it's a deliberate lowering and goes through.
+        await svc.ChangeSeverityAsync(created.Id, Severity.High, "A: second mailbox", expectedSeverity: Severity.Critical);
+        (await svc.GetDetailAsync(created.Id))!.Severity.Should().Be(Severity.High);
+    }
+
+    [Fact]
     public async Task A_reclassification_can_be_dated_before_the_case_was_filed_but_not_before_detection()
     {
         var svc = NewService();

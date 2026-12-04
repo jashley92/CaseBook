@@ -607,7 +607,9 @@
                     break;
                 }
                 case "severity":
-                    await Cases.ChangeSeverityAsync(id, D.NewSeverity, D.SeverityReason, t.EffectiveUtc(TimeDisp.Zone));
+                    // The severity this sheet shows the change against: a colleague's change since is refused, not undone.
+                    await Cases.ChangeSeverityAsync(id, D.NewSeverity, D.SeverityReason, t.EffectiveUtc(TimeDisp.Zone),
+                        expectedSeverity: Case.Severity);
                     if (!Reopened) D.SeverityReason = null;
                     done = $"Severity changed to {SevLabels.For(D.NewSeverity)}";
                     break;
@@ -754,7 +756,7 @@
             if (D.Name == "legal") D.LegalBaseline = ex.CurrentStamp;
             else if (D.Name == "materiality") D.MaterialityBaseline = ex.CurrentStamp;
             else if (D.Name == "reclass")   // the class a colleague just set: Apply again means it, as a lowering if it is one
-                D.ReclassFrom = new(Enum.TryParse<Classification>(ex.CurrentStamp, out var now) ? now : null);
+                D.ReclassFrom = new(IncidentManager.Domain.Common.EnumNames.TryParse<Classification>(ex.CurrentStamp, out var now) ? now : null);
             D.Error = ex.Message + " Your entries weren't saved. Review the current values, then select Apply again to overwrite them, or Cancel to discard yours.";
             await OnStale.InvokeAsync();
         }
