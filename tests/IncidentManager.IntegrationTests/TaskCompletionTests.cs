@@ -306,6 +306,21 @@ public sealed class TaskCompletionTests : IDisposable
         await elsewhere.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task A_note_already_on_the_timeline_is_not_put_there_a_second_time()
+    {
+        // Two analysts (or two tabs) on pages loaded before either promoted the note each save: only the first lands.
+        var (svc, caseId, _) = await CaseWithTask();
+        await svc.AddNoteAsync(caseId, "Session from AS9009 26h after the click");
+        var note = (await svc.GetDetailAsync(caseId))!.Notes.Single();
+
+        await svc.PromoteToTimelineAsync(caseId, $"note:{note.Id}", TimelineEntryType.Analysis, note.CreatedAtUtc, "First");
+        var again = () => svc.PromoteToTimelineAsync(caseId, $"note:{note.Id}", TimelineEntryType.Analysis, note.CreatedAtUtc, "Second");
+
+        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already on the timeline*");
+        (await svc.GetDetailAsync(caseId))!.TimelineEntries.Should().ContainSingle().Which.Description.Should().Be("First");
+    }
+
     // --- INV-09: the case brief ---
 
     [Fact]

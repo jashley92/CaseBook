@@ -4568,11 +4568,16 @@ public sealed class CaseService
             "taskcomment" when await db.ActionItemComments.AnyAsync(x => x.Id == sourceId && x.CaseId == caseId, ct) => "Task comment",
             _ => throw new InvalidOperationException("That note or comment isn't on this case.")
         };
+        // Only the page hid an item already promoted, so two stale pages (two analysts, or two tabs) each added it:
+        // judged here on the case as it stands, a second promotion of the same source is refused.
+        var promotedFrom = $"{parts[0]}:{sourceId}";
+        if (c.TimelineEntries.Any(e => e.IsCurrent && e.PromotedFrom == promotedFrom))
+            throw new InvalidOperationException($"That {label.ToLowerInvariant()} is already on the timeline; someone added it while you were working. Refresh to see it.");
 
         c.TimelineEntries.Add(new TimelineEntry
         {
             CaseId = c.Id, Kind = TimelineKind.Investigation, Type = type, OccurredAtUtc = occurredAtUtc,
-            Description = body, Source = label, PromotedFrom = $"{parts[0]}:{sourceId}",
+            Description = body, Source = label, PromotedFrom = promotedFrom,
             CreatedBy = _user.UserId, CreatedAtUtc = _clock.UtcNow
         });
         await db.SaveChangesAsync(ct);
