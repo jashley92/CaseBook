@@ -1860,8 +1860,10 @@ public sealed class CaseService
     /// a hashed correction record keeps the old and new time and the reason, and the change's audited update
     /// carries the same reason. Re-dating a classification change needs the same permission as making one.
     /// </summary>
+    /// <param name="expectedAtUtc">The time the dialog showed for the change. Given, a change a colleague re-dated since is
+    /// refused (<see cref="StaleEditException"/>) rather than moved again over their correction. Null skips the check.</param>
     public async Task CorrectTransitionTimeAsync(Guid id, TransitionKind kind, Guid changeId,
-        DateTimeOffset happenedAtUtc, string reason, CancellationToken ct = default)
+        DateTimeOffset happenedAtUtc, string reason, DateTimeOffset? expectedAtUtc = null, CancellationToken ct = default)
     {
         Require();
         if (kind == TransitionKind.Classification && !_user.Has(Permission.ChangeClassification))
@@ -1869,10 +1871,25 @@ public sealed class CaseService
 
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedAtUtc is { } seen && TransitionTime(c, kind, changeId) is { } current && current != seen)
+            throw new StaleEditException(Stamp(current),
+                $"Someone corrected this to {current.UtcDateTime:yyyy-MM-dd HH:mm} UTC since you opened it, so your correction " +
+                "wasn't saved. Reload to see it, then correct it again if it's still wrong.");
         c.CorrectTransitionTime(kind, changeId, happenedAtUtc, reason, _user.UserId, _clock.UtcNow);
         db.PendingChangeReason = reason.Trim();   // the change row's audited update carries the reason too
         await db.SaveChangesAsync(ct);
     }
+
+    // The time a transition's correction dialog would show for it now (null when it isn't on the case; the domain refuses that).
+    private static DateTimeOffset? TransitionTime(Case c, TransitionKind kind, Guid changeId) => kind switch
+    {
+        TransitionKind.Contained => c.ContainedAtUtc,
+        TransitionKind.Classification => c.ClassificationChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        TransitionKind.Phase => c.StatusChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        TransitionKind.Severity => c.SeverityChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        TransitionKind.Verdict => c.VerdictChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        _ => null
+    };
 
     public const string SeverityRaiseNeedsReason = "Say why the severity is going up; one line is enough.";
 

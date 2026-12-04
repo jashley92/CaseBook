@@ -46,7 +46,6 @@ public class StaleEditStampTests
         ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,
         ["SetReportProfileAsync"] = Pick, ["RenumberAsync"] = Pick, ["MoveEventStepAsync"] = "moves one step one place, relative to where it is now",
         ["SaveGraphLayoutAsync"] = "cosmetic node positions, not case content",
-        ["CorrectTransitionTimeAsync"] = Pick,
         ["StageEvidencePackageAsync"] = "CAP-12: changes nothing stored; it holds a single-use ticket, and the download checks the files again (a file withdrawn since is refused)",
     };
 

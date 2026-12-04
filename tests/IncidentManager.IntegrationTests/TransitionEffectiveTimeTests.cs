@@ -196,6 +196,29 @@ public sealed class TransitionEffectiveTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_correction_from_a_dialog_opened_before_a_colleagues_correction_is_refused()
+    {
+        var svc = NewService();
+        var created = await svc.CreateAsync(Req());
+        var detected = _clock.UtcNow;
+        _clock.UtcNow = detected.AddHours(6);
+        await svc.ChangePhaseAsync(created.Id, CasePhase.Containment, "Isolated");
+        var change = (await svc.GetDetailAsync(created.Id))!.StatusChanges.Single(x => x.To == CasePhase.Containment);
+        var seen = change.EffectiveAt;   // what both dialogs opened with
+        _clock.UtcNow = detected.AddHours(8);
+        await svc.CorrectTransitionTimeAsync(created.Id, TransitionKind.Phase, change.Id, detected.AddHours(2), "B: on the call",
+            expectedAtUtc: seen);
+
+        var stale = () => svc.CorrectTransitionTimeAsync(created.Id, TransitionKind.Phase, change.Id, detected.AddHours(3), "A: later",
+            expectedAtUtc: seen);
+
+        await stale.Should().ThrowAsync<StaleEditException>();
+        var c = (await svc.GetDetailAsync(created.Id))!;
+        c.StatusChanges.Single(x => x.Id == change.Id).EffectiveAt.Should().Be(detected.AddHours(2), "B's correction stands");
+        c.TimeCorrections.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Correcting_a_classification_change_needs_the_classification_permission()
     {
         var svc = NewService();
