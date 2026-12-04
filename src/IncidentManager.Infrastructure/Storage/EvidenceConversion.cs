@@ -85,8 +85,9 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
                 if (!plain) continue;
                 if (converted >= batch) { remaining++; continue; }
                 // Recorded before the swap, so a row never says plain over an encrypted file (one that says encrypted over
-                // a plain file, a run stopped between the two, is converted by the next).
-                Func<Task<bool>>? record = item.Encrypted == true ? null : () => RecordEncryptedAsync(item, ct);
+                // a plain file, a run stopped between the two, is converted by the next; a swap refused because the file is in
+                // use puts the row back as plain).
+                Func<bool, Task<bool>>? record = item.Encrypted == true ? null : encrypted => RecordEncryptedAsync(item, encrypted, ct);
                 switch (await ConvertAsync(path, item.Sha256, key, record, ct))
                 {
                     case Outcome.Converted: converted++; break;
@@ -129,7 +130,7 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
     /// <summary>BUG-712: the row says its file is stored encrypted. It's in the row hash, so it's written as CaseBook's
     /// upkeep (IntegrityUpkeep), through the audit; false when the row isn't there or can't be vouched for (BUG-639: put
     /// back as read, and the record check reports it).</summary>
-    private async Task<bool> RecordEncryptedAsync(Item item, CancellationToken ct)
+    private async Task<bool> RecordEncryptedAsync(Item item, bool encrypted, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(ct);
@@ -138,13 +139,13 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
         {
             if (await db.Reports.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Id == item.Id, ct) is { } report)
             {
-                report.StoredEncrypted = true;
+                report.StoredEncrypted = encrypted;
                 stored = () => report.StoredEncrypted;
             }
         }
         else if (await db.Evidence.IgnoreQueryFilters().FirstOrDefaultAsync(e => e.Id == item.Id, ct) is { } evidence)
         {
-            evidence.StoredEncrypted = true;
+            evidence.StoredEncrypted = encrypted;
             stored = () => evidence.StoredEncrypted;
         }
         if (stored is null) return false;
@@ -152,15 +153,16 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
         try
         {
             await db.SaveChangesAsync(ct);
-            return stored() == true;
+            return stored() == encrypted;
         }
         finally { db.PendingUpkeep = false; }
     }
 
-    private async Task<Outcome> ConvertAsync(string path, string recorded, (string KeyId, byte[] Key) key, Func<Task<bool>>? record,
+    private async Task<Outcome> ConvertAsync(string path, string recorded, (string KeyId, byte[] Key) key, Func<bool, Task<bool>>? record,
         CancellationToken ct)
     {
         var temp = path + ".cbe1";
+        var markedEncrypted = false;
         try
         {
             long length;
@@ -184,19 +186,31 @@ public sealed class EvidenceConversion(IServiceScopeFactory scopes, IEvidenceKey
                 var after = Convert.ToHexString(await SHA256.HashDataAsync(check, ct)).ToLowerInvariant();
                 if (!string.Equals(after, recorded, StringComparison.OrdinalIgnoreCase)) { TryDelete(temp); return Outcome.Busy; }
             }
-            if (record is not null && !await record()) { TryDelete(temp); return Outcome.Mismatch; }
+            if (record is not null && !await record(true)) { TryDelete(temp); return Outcome.Mismatch; }
+            markedEncrypted = record is not null;
             File.Move(temp, path, overwrite: true);
             return Outcome.Converted;
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             TryDelete(temp);   // in use, or the swap was refused: the plain file is untouched; the next run tries again
+            // A swap refused because the file is being read (a download, a thumbnail, a package) would otherwise leave the row
+            // saying encrypted over the plain file: unreadable, and a false tamper alarm from the re-check. Put it back as plain.
+            if (markedEncrypted) await UndoRecordAsync(record!);
             return Outcome.Busy;
         }
-        catch (UnauthorizedAccessException)
+    }
+
+    private async Task UndoRecordAsync(Func<bool, Task<bool>> record)
+    {
+        try
         {
-            TryDelete(temp);
-            return Outcome.Busy;
+            if (!await record(false))
+                logger?.LogWarning("A stored file whose swap was refused couldn't be recorded as plain again; the next conversion run converts it.");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger?.LogWarning(e, "A stored file whose swap was refused couldn't be recorded as plain again; the next conversion run converts it.");
         }
     }
 

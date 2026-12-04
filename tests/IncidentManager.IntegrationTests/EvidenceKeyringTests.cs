@@ -769,6 +769,52 @@ public sealed class EvidenceKeyringTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_being_downloaded_during_its_swap_stays_recorded_as_plain_and_reads_as_it_is()
+    {
+        // The row was recorded as encrypted before the swap; a download holding the plain file open refuses the swap, and the
+        // row must not be left saying encrypted over a plain file (unreadable, and a false tamper alarm on the re-check).
+        await using (var ctx = _database.NewContext()) await DevDataSeeder.SeedAsync(ctx, _clock);
+        Guid caseId;
+        await using (var ctx = _database.NewContext()) caseId = (await ctx.Cases.FirstAsync()).Id;
+        var plainStore = new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }));
+        var stored = await plainStore.SaveAsync(caseId, new MemoryStream("being downloaded"u8.ToArray()));
+        var row = new IncidentManager.Domain.Entities.Evidence
+        {
+            CaseId = caseId, OriginalFileName = "download.bin", ContentType = "", SizeBytes = stored.SizeBytes, Sha256 = stored.Sha256,
+            StoragePath = stored.StoragePath, StoredEncrypted = stored.Encrypted, CreatedBy = "seed", CreatedAtUtc = _clock.UtcNow,
+        };
+        await using (var raw = _database.NewContext())
+        {
+            raw.Evidence.Add(row);
+            await raw.SaveChangesAsync();
+        }
+
+        var server = Installed("CaseBook evidence server");
+        using var recovery = NewCertificate("r");
+        var ring = Ring(On(server, RecoveryCer(recovery)));
+        await ring.LoadAsync();
+        var status = new EvidenceConversionStatus();
+        var conversion = new EvidenceConversion(Scopes(), ring, Options.Create(new EvidenceStoreOptions { RootPath = Evidence }),
+            Options.Create(new ReportOutputOptions { RootPath = Reports }), new IncidentManager.Application.Integrity.EvidenceFileGate(), status);
+
+        var store = new FileEvidenceStore(Options.Create(new EvidenceStoreOptions { RootPath = Evidence }), ring);
+        await using (await store.OpenReadAsync(stored.StoragePath, false))   // a download in progress
+            (await conversion.RunAsync(100)).Should().Be(0);
+        status.Busy.Should().Be(1);
+        bool? flag;
+        await using (var ctx = _database.NewContext())
+            flag = (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == row.Id)).StoredEncrypted;
+        flag.Should().BeFalse("the swap didn't happen, so the file is still plain");
+        (await ReadAll(await store.OpenReadAsync(stored.StoragePath, flag))).Should().Equal("being downloaded"u8.ToArray());
+
+        (await conversion.RunAsync(100)).Should().Be(1, "the download is over");
+        await using (var ctx = _database.NewContext())
+            flag = (await ctx.Evidence.IgnoreQueryFilters().SingleAsync(e => e.Id == row.Id)).StoredEncrypted;
+        flag.Should().BeTrue();
+        (await ReadAll(await store.OpenReadAsync(stored.StoragePath, flag))).Should().Equal("being downloaded"u8.ToArray());
+    }
+
+    [Fact]
     public void A_store_wide_finding_stays_through_re_check_runs_until_cleared_and_alarms_once()
     {
         var monitor = new IncidentManager.Application.Integrity.EvidenceIntegrityMonitor();
