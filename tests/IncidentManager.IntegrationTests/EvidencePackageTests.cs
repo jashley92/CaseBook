@@ -381,6 +381,32 @@ public sealed class EvidencePackageTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task A_package_sent_while_its_case_is_removed_still_records_how_each_file_ended(string provider)
+    {
+        // The removed-case filter hid the files from the end-of-send record, so their custody stopped at "Transfer begun".
+        var (database, caseId) = await OpenAsync(provider);
+        using var _ = database;
+        var one = await UploadAsync(database, caseId, "one.txt", Text("first"));
+        var staged = await Cases(database).StageEvidencePackageAsync(caseId, null, "Insurer", null, "Claim");
+        var svc = Evidence(database);
+        var package = await svc.OpenPackageAsync(staged.Ticket);
+        await svc.RecordPackageBegunAsync(package);
+        await using (var ctx = database.NewContext())
+        {
+            var stored = await ctx.Cases.SingleAsync(x => x.Id == caseId);
+            ctx.Entry(stored).Property(x => x.RemovedAtUtc).CurrentValue = _clock.UtcNow;
+            await ctx.SaveChangesAsync();
+        }
+
+        using var output = new MemoryStream();
+        (await EvidencePackageEndpoints.SendAsync(package, svc.ManifestOf(package), svc, NullLogger.Instance, output, default))
+            .Should().BeTrue();
+
+        Action(await CustodyAsync(database, package.Id), one).Should().Be(EvidenceService.PackageSentAction);
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task A_file_that_no_longer_matches_its_record_is_never_sent_and_the_record_says_so(string provider)
     {
         var (database, caseId) = await OpenAsync(provider);

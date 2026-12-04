@@ -767,7 +767,9 @@ public sealed class EvidenceService
         var caseId = package.CaseId;
         var ids = package.Files.Select(f => f.Evidence.Id).ToList();
         using var db = _factory.CreateDbContext();
-        var rows = (await db.Evidence.Where(e => e.CaseId == caseId && ids.Contains(e.Id)).ToListAsync(ct)).ToDictionary(e => e.Id);
+        // Past the removed-case filter: a case removed mid-send hid its files, so their custody stopped at "Transfer begun".
+        var rows = (await db.Evidence.IgnoreQueryFilters().Where(e => e.CaseId == caseId && ids.Contains(e.Id)).ToListAsync(ct))
+            .ToDictionary(e => e.Id);
         var now = _clock.UtcNow;
         for (var i = 0; i < package.Files.Count; i++)
         {
