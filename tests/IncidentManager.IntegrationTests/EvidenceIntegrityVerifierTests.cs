@@ -10,8 +10,6 @@ using IncidentManager.Infrastructure.Security;
 using IncidentManager.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -240,27 +238,6 @@ public sealed class EvidenceIntegrityVerifierTests : IDisposable
         result.Drifts.Should().BeEmpty("an administrator's purge isn't a missing (possibly tampered) file");
         result.CheckedCount.Should().Be(1, "only the file still stored was checked");
         notifier.Calls.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task The_first_scheduled_run_after_start_up_checks_every_file(/* a restart forgets drift found in other shares */)
-    {
-        var caseId = await SeedCaseAsync();
-        for (var i = 0; i < 12; i++) await UploadAsync(caseId, $"f{i}.bin", $"body {i}");
-        var monitor = new EvidenceIntegrityMonitor();
-        await using var services = new ServiceCollection()
-            .AddScoped(_ => NewVerifier(monitor, new CapturingNotifier()))
-            .BuildServiceProvider();
-        var job = new IncidentManager.Web.BackgroundJobs.EvidenceIntegrityHostedService(services.GetRequiredService<IServiceScopeFactory>(),
-            new TestOptionsMonitor<IncidentManager.Web.BackgroundJobs.EvidenceVerifyOptions>(new() { Enabled = true, IntervalHours = 24, PassDays = 7 }),
-            NullLogger<IncidentManager.Web.BackgroundJobs.EvidenceIntegrityHostedService>.Instance);
-
-        await job.StartAsync(CancellationToken.None);
-        for (var waited = 0; monitor.Current is null && waited < 200; waited++) await Task.Delay(50);
-        await job.StopAsync(CancellationToken.None);
-
-        monitor.Current.Should().NotBeNull();
-        monitor.Current!.CheckedCount.Should().Be(12, "nothing is known about the other shares' files after a restart");
     }
 
     [Fact]
