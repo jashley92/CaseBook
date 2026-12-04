@@ -1552,6 +1552,25 @@ public class Case : AuditableEntity, IHashableEntity
         Renumber(group);
     }
 
+    // Among the attack steps (on a third-party case the disclosure milestones aren't part of the chain), the same
+    // rule as the application's EventSteps.IsAttack.
+    private List<TimelineEntry> AttackStepsInOrder() => EventStepsInOrder().Where(t => Origin != CaseOrigin.ThirdParty || t.Tactics.Count > 0
+        || !string.IsNullOrWhiteSpace(t.TechniqueId) || t.ActorEntityId is not null || t.TargetEntityId is not null
+        || t.Environment is not null).ToList();
+
+    /// <summary>
+    /// The attack step <see cref="MoveEventStep"/> would move the step past (null when it's already first or last), so a
+    /// caller can check it's still the one the user saw.
+    /// </summary>
+    public Guid? EventStepNeighbour(Guid entryId, bool earlier)
+    {
+        var steps = AttackStepsInOrder();
+        var i = steps.FindIndex(t => t.Id == entryId);
+        if (i < 0) throw new InvalidOperationException("Event step not found on this case.");
+        var j = earlier ? i - 1 : i + 1;
+        return j < 0 || j >= steps.Count ? null : steps[j].Id;
+    }
+
     /// <summary>
     /// ST-01: moves an event step one place earlier or later. Steps at the same time swap; a step whose time wasn't
     /// stated takes its neighbour's time (as a sort key) to pass it. A step can't be moved past one whose stated time
@@ -1559,11 +1578,7 @@ public class Case : AuditableEntity, IHashableEntity
     /// </summary>
     public void MoveEventStep(Guid entryId, bool earlier, string actor, DateTimeOffset nowUtc)
     {
-        // Among the attack steps (on a third-party case the disclosure milestones aren't part of the chain), the same
-        // rule as the application's EventSteps.IsAttack.
-        var steps = EventStepsInOrder().Where(t => Origin != CaseOrigin.ThirdParty || t.Tactics.Count > 0
-            || !string.IsNullOrWhiteSpace(t.TechniqueId) || t.ActorEntityId is not null || t.TargetEntityId is not null
-            || t.Environment is not null).ToList();
+        var steps = AttackStepsInOrder();
         var i = steps.FindIndex(t => t.Id == entryId);
         if (i < 0) throw new InvalidOperationException("Event step not found on this case.");
         var j = earlier ? i - 1 : i + 1;
@@ -2395,6 +2410,14 @@ public class Case : AuditableEntity, IHashableEntity
         AffectedIndividualsCount?.ToString(CultureInfo.InvariantCulture) ?? "",
         string.Join(',', DataElements.Select(d => d.ElementKey).OrderBy(k => k, StringComparer.Ordinal)),
         AffectedStates);
+
+    /// <summary>Signature of what "Clear reported milestone" takes back: the reported time and every regulator's notice
+    /// (its code, time and how it was notified). See <see cref="ClearReported"/>. Needs <see cref="JurisdictionNotices"/> loaded.</summary>
+    public string ReportedConcurrencyStamp() => string.Join(StampSep,
+        new[] { ReportedAtUtc?.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) ?? "" }
+            .Concat(JurisdictionNotices.OrderBy(n => n.Jurisdiction, StringComparer.OrdinalIgnoreCase)
+                .Select(n => string.Join('|', n.Jurisdiction.ToUpperInvariant(),
+                    n.NotifiedAtUtc.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), n.DetailsConcurrencyStamp()))));
 
     /// <summary>Signature of the "Legal referral" editor's fields (referral state, contact, relevance note).
     /// See <see cref="ReferToLegal"/>. REL-02: extends the FR-06 optimistic-concurrency check to this

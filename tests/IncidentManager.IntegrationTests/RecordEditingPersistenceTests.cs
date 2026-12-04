@@ -114,6 +114,26 @@ public sealed class RecordEditingPersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task Removing_an_entity_from_a_page_shown_before_a_colleagues_verdict_is_refused()
+    {
+        await using var db = NewContext();
+        var svc = NewService(db);
+        var id = await NewCaseAsync(svc);
+        var ip = await svc.AddEntityAsync(id, EntityType.IpAddress, "203.0.113.9", null, EntityDisposition.Unknown, null, null);
+        var shown = (await svc.GetDetailAsync(id))!.Entities.Single(e => e.Id == ip).RowHash ?? "";
+
+        // A colleague marks it malicious; the page that still shows it Unknown can't delete their finding.
+        await svc.SetEntityVerdictAsync(id, ip, EntityDisposition.Malicious, "beaconing", expectedDisposition: EntityDisposition.Unknown);
+        await svc.Invoking(s => s.RemoveEntityAsync(id, ip, expectedStamp: shown)).Should().ThrowAsync<StaleEditException>();
+        (await svc.GetDetailAsync(id))!.Entities.Should().ContainSingle(e => e.Id == ip && e.Disposition == EntityDisposition.Malicious);
+
+        // Seen as it is now, it removes.
+        var now = (await svc.GetDetailAsync(id))!.Entities.Single(e => e.Id == ip).RowHash ?? "";
+        await svc.RemoveEntityAsync(id, ip, expectedStamp: now);
+        (await svc.GetDetailAsync(id))!.Entities.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Marking_an_entity_malicious_or_compromised_needs_a_reason_that_stays_with_the_verdict()
     {
         // HR-05: the finding and its basis are kept together, not only in the audit trail.

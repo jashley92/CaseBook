@@ -34,9 +34,12 @@ public partial class CaseWorkspace
     {
         try
         {
-            await Cases.AssignAsync(Id, _myId ?? CurrentUser.UserId, CurrentUser.DisplayName, CaseAssignmentRole.Analyst);
+            // Add-only (REV-26): offered from the page's copy of the case, which can be stale; the full assign turned a
+            // colleague's just-named incident commander (the viewer) into an Analyst and left the case with none.
+            var added = await Cases.AddAssigneeAsync(Id, _myId ?? CurrentUser.UserId, CurrentUser.DisplayName, CaseAssignmentRole.Analyst);
             await Reload();
-            Toasts.Success("Assigned to you.");
+            if (added) Toasts.Success("Assigned to you.");
+            else Toasts.Info("You're already on this case.");
         }
         catch (ForbiddenException)
         {

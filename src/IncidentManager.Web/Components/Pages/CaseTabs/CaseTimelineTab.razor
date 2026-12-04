@@ -3043,7 +3043,9 @@ else
 
     private async Task MoveStepCore(TimelineEntry e, bool earlier)
     {
-        try { await Cases.MoveEventStepAsync(CaseId, e.Id, earlier); }
+        // The step it passes on this page: a colleague's move since would otherwise move it a second place.
+        try { await Cases.MoveEventStepAsync(CaseId, e.Id, earlier, expectedNeighbourId: Case.EventStepNeighbour(e.Id, earlier) ?? Guid.Empty); }
+        catch (StaleEditException ex) { Toasts.Error(ex.Message); await OnChanged.InvokeAsync(); return; }
         catch (Exception ex) when (ex is InvalidOperationException or ForbiddenException) { Toasts.Error(ex.Message); return; }
         await OnChanged.InvokeAsync();
     }
@@ -3288,12 +3290,13 @@ else
         _corrError = null;
         try
         {
-            await Cases.CorrectTransitionTimeAsync(CaseId, t.Kind, t.ChangeId, CorrectedUtc(_corr, w), _corrReason);
+            // The time the dialog opened with, so a colleague's correction made meanwhile is refused, not overwritten.
+            await Cases.CorrectTransitionTimeAsync(CaseId, t.Kind, t.ChangeId, CorrectedUtc(_corr, w), _corrReason, expectedAtUtc: _corr.AtUtc);
             if (_corrForm.CloseIf(form)) _corr = null;
             await OnChanged.InvokeAsync();
             Toasts.Success("Time corrected");
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException or StaleEditException)
         {
             if (_corrForm.IsCurrent(form)) _corrError = ex.Message;
             else Toasts.Error(ex.Message);

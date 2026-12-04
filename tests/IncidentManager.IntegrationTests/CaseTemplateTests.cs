@@ -211,6 +211,23 @@ public sealed class CaseTemplateTests : IDisposable
     }
 
     [Fact]
+    public async Task Applying_the_offer_twice_from_two_open_cards_adds_each_task_once(/* CAP-11 */)
+    {
+        await using var db = NewContext();
+        var cases = NewCaseService(db);
+        var caseId = (await cases.CreateAsync(Req("Alpha"))).Id;
+        var template = await NewTemplateService(db).GetAsync(await NewTemplateService(db).CreateAsync(Phishing()));
+        // Two analysts opened the offer on the same case, both with every step ticked; the second applies after the first.
+        var ticked = template!.Steps.Select(s => s.Id).ToList();
+        (await cases.ApplyTemplateAsync(caseId, template.Id, ticked, onlyIfMissing: true)).Should().Be(3);
+
+        var seeded = await cases.ApplyTemplateAsync(caseId, template.Id, ticked, onlyIfMissing: true);
+
+        seeded.Should().Be(0);
+        (await cases.GetDetailAsync(caseId))!.ActionItems.Should().HaveCount(3);
+    }
+
+    [Fact]
     public async Task Applying_to_a_case_with_no_owner_falls_back_to_the_default_owner_for_hintless_steps(/* U-45 */)
     {
         await using var db = NewContext();

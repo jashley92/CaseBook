@@ -194,6 +194,33 @@ public sealed class EventTimelinePersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task Moving_a_step_from_a_stale_page_is_refused_rather_than_moving_it_a_second_place()
+    {
+        // Two analysts both see S3 after S2 and press 'earlier'; the second click mustn't move S3 past S1 as well.
+        await using var db = NewContext();
+        var svc = NewService(db);
+        var id = (await svc.CreateAsync(new CreateCaseRequest
+        {
+            DescriptiveName = "Step race", Title = "Two analysts reorder", Classification = Classification.Incident, Severity = Severity.High
+        })).Id;
+        var at = _clock.UtcNow.AddHours(-1);
+        await svc.AddEventStepAsync(id, at, [MitreTactic.InitialAccess], null, null, null, "S1", null);
+        await svc.AddEventStepAsync(id, at, [MitreTactic.Execution], null, null, null, "S2", null);
+        await svc.AddEventStepAsync(id, at, [MitreTactic.Persistence], null, null, null, "S3", null);
+        List<Guid> Order() => GetOrder(svc, id);
+        var (s1, s2, s3) = (Order()[0], Order()[1], Order()[2]);
+
+        await svc.MoveEventStepAsync(id, s3, earlier: true, expectedNeighbourId: s2);
+        await svc.Invoking(s => s.MoveEventStepAsync(id, s3, earlier: true, expectedNeighbourId: s2))
+            .Should().ThrowAsync<StaleEditException>().WithMessage("*moved the steps since you looked*");
+
+        Order().Should().Equal(s1, s3, s2);
+    }
+
+    private static List<Guid> GetOrder(CaseService svc, Guid id) => svc.GetDetailAsync(id).GetAwaiter().GetResult()!
+        .TimelineEntries.Where(t => t.Kind == TimelineKind.Event && t.IsCurrent).InTimelineOrder().Select(t => t.Id).ToList();
+
+    [Fact]
     public async Task Third_party_disclosure_step_persists_its_milestone_type_without_attack_attribution()
     {
         // E-32: a third-party/vendor case records vendor-disclosure milestones on the Event timeline —

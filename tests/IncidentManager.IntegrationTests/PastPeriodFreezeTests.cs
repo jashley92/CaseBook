@@ -311,7 +311,7 @@ public sealed class PastPeriodFreezeTests : IDisposable
     };
 
     private static readonly HashSet<string> Queries = ["FindEntity", "ReopenPhase", "RaisesClassification", "SkipsContainment",
-        "LeavesContainmentUncontained", "SkipsRecovery", "TasksFollowingUp", "BuildCanonicalContent"];
+        "LeavesContainmentUncontained", "SkipsRecovery", "TasksFollowingUp", "BuildCanonicalContent", "EventStepNeighbour"];
 
     [Fact]
     public void Every_public_mutating_case_method_is_catalogued_or_reasoned()

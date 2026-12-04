@@ -195,6 +195,32 @@ public sealed class EvidenceStorageTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Providers))]
+    public async Task The_same_file_uploaded_twice_at_the_same_moment_is_recorded_once(string provider)
+    {
+        // PROD-59: two analysts upload the same file to a case together. The second lands between the first's "already
+        // evidence?" check and its save; the first is then refused as a second copy, not recorded alongside.
+        var (database, caseId) = await OpenAsync(provider);
+        using var _ = database;
+        var bytes = Random(5000);
+        Exception? innerFailed = null;
+        var racer = new BeforeFirstSave(async () =>
+        {
+            try { await Service(database, Files()).UploadAsync(caseId, "beacon-b.exe", "", new MemoryStream(bytes), null, bytes.Length); }
+            catch (Exception ex) { innerFailed = ex; }
+        });
+        var outer = new EvidenceService(database.FactoryWith(racer), Files(), _user, _clock, new NoOpAuditWriter(), _limits, _uploads);
+        var first = () => outer.UploadAsync(caseId, "beacon-a.exe", "", new MemoryStream(bytes), null, bytes.Length);
+
+        (await first.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("already evidence in this case")
+            .And.Contain("beacon-b.exe");
+        innerFailed.Should().BeNull("the upload that saved first stands");
+        await using var ctx = database.NewContext();
+        (await ctx.Evidence.CountAsync(e => e.CaseId == caseId && e.Sha256 == Sha(bytes))).Should().Be(1);
+        StoredFiles().Should().ContainSingle("the second copy's bytes were discarded");
+    }
+
+    [Theory]
+    [MemberData(nameof(Providers))]
     public async Task A_file_that_fits_isnt_refused_once_its_bytes_are_on_the_store(string provider)
     {
         // Review finding 2: the checks after storing (and at a large upload's completion) took the file's size off a free

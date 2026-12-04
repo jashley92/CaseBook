@@ -74,7 +74,7 @@ public partial class CaseAudienceGateTests
         ["EvidenceService.cs:RecordPackageAsync"] = (1, "CAP-12: the files of a package OpenPackageAsync opened after its ForUser check, keyed by that case; it records the transfer once the bytes have gone, whatever the person's access is by then"),
         ["EvidenceService.cs:OpenHeldAsync"] = (1, "OpenAsync's read of the evidence by its id; its case is checked through ForUser on the next statement, before the file is opened or anything returned (the same not-found either way)"),
         ["EvidenceService.cs:OpenPackagedFileAsync"] = (1, "how a file of a package OpenPackageAsync opened after its ForUser check is stored now (StoredEncrypted), keyed by that file's id; only the flag is read, to open its bytes"),
-        ["EvidenceService.cs:RecordAsync"] =(1,"PROD-59: the same file already in this case, keyed by the case every caller checked first (CheckCanUploadAsync); it names that case's own file"),
+        ["EvidenceService.cs:RecordAsync"] =(2,"PROD-59: the same file already in this case, keyed by the case every caller checked first (CheckCanUploadAsync); it names that case's own file. The case itself is read (tracked, nothing returned) so the upload's save takes part in its edit version"),
         ["EvidenceRoom.cs:UseAsync"] = (1, "PROD-55: the total size of all evidence, one number with no case or file in it (the storage limit check and Diagnostics)"),
         ["ReportService.cs:StoreAsync"] = (1, "private: its callers checked the case through ForUser"),
         ["ReportService.cs:ApproveCoreAsync"] = (1, "the report's case is checked through ForUser before anything else"),

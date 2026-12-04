@@ -281,7 +281,7 @@
                                                 @if (CanEdit && _deadlines.NoticeCodes.Contains(s.JurisdictionCode))
                                                 {
                                                     <button type="button" class="im-rail-x ms-1" aria-label="Remove the notice to @s.JurisdictionLabel"
-                                                            title="Remove this notice (a mis-entry)" @onclick="() => RemoveNotice(s.JurisdictionCode, s.JurisdictionLabel)">×</button>
+                                                            title="Remove this notice (a mis-entry)" @onclick="() => RemoveNotice(s.JurisdictionCode, s.JurisdictionLabel, notified)">×</button>
                                                 }
                                                 @* CAP-07: how the regulator was notified, shown and edited on the row; the time stays. *@
                                                 @if (CanEdit && _noticeEditing && _notice.IsOpenFor(s.JurisdictionCode))
@@ -923,16 +923,29 @@
         </select>
     };
 
-    private Task RemoveNotice(string code, string label) =>
-        RequestConfirm.InvokeAsync(($"Remove the notice to {label}? Its countdown resumes.", "Remove",
-            () => _removing.Run(() => RemoveNoticeCore(code))));
-
-    private async Task RemoveNoticeCore(string code)
+    // BUG-594: the notice as the row showed it (its time, and how it was notified) goes with the removal, so a colleague's
+    // correction made meanwhile is refused rather than deleted.
+    private Task RemoveNotice(string code, string label, DateTimeOffset shownAt)
     {
-        await Cases.RemoveNoticeAsync(CaseId, code);
+        var detailsStamp = Case.JurisdictionNotices.FirstOrDefault(n => string.Equals(n.Jurisdiction, code, StringComparison.OrdinalIgnoreCase))
+            ?.DetailsConcurrencyStamp();
+        return RequestConfirm.InvokeAsync(($"Remove the notice to {label}? Its countdown resumes.", "Remove",
+            () => _removing.Run(() => RemoveNoticeCore(code, shownAt, detailsStamp))));
+    }
+
+    private async Task RemoveNoticeCore(string code, DateTimeOffset shownAt, string? detailsStamp)
+    {
+        try
+        {
+            await Cases.RemoveNoticeAsync(CaseId, code, Shown.Of<DateTimeOffset?>(shownAt), detailsStamp);
+            Toasts.Success("Notice removed");
+        }
+        catch (StaleEditException ex)
+        {
+            Toasts.Error(ex.Message);   // the row reloads below with the colleague's notice
+        }
         await LoadDeadlines();
         await OnChanged.InvokeAsync();
-        Toasts.Success("Notice removed");
     }
 
     private DateTime? _reportedAt, _reportedSeed;
@@ -1058,16 +1071,28 @@
         }
     }
 
-    private Task ClearReported() =>
-        RequestConfirm.InvokeAsync(("Clear the reported milestone? The notification countdown will resume.", "Clear",
-            () => _removing.Run(ClearReportedCore)));
-
-    private async Task ClearReportedCore()
+    // The notices as the page showed them go with the clear, so one a colleague recorded or corrected while the confirm
+    // was open is refused rather than deleted unseen.
+    private Task ClearReported()
     {
-        await Cases.ClearReportedAsync(CaseId);
+        var shown = Case.ReportedConcurrencyStamp();
+        return RequestConfirm.InvokeAsync(("Clear the reported milestone? The notification countdown will resume.", "Clear",
+            () => _removing.Run(() => ClearReportedCore(shown))));
+    }
+
+    private async Task ClearReportedCore(string shown)
+    {
+        try
+        {
+            await Cases.ClearReportedAsync(CaseId, shown);
+            Toasts.Success("Reported milestone cleared");
+        }
+        catch (StaleEditException ex)
+        {
+            Toasts.Error(ex.Message);   // the notices reload below with the colleague's
+        }
         await LoadDeadlines();
         await OnChanged.InvokeAsync();
-        Toasts.Success("Reported milestone cleared");
     }
 
     private static string RemainingLabel(TimeSpan rem)

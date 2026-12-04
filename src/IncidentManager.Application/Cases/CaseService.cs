@@ -1767,11 +1767,24 @@ public sealed class CaseService
     }
 
     /// <summary>BUG-09: removes one regulator's notice (a mis-entry); its clock runs again.</summary>
-    public async Task RemoveNoticeAsync(Guid id, string jurisdiction, CancellationToken ct = default)
+    /// <param name="expectedNotifiedAtUtc">BUG-594: the notice's time as the page showed it. Given, the removal is refused when
+    /// a colleague corrected the notice since, so a stale page doesn't delete theirs and restart that regulator's clock.</param>
+    /// <param name="expectedDetailsStamp">CAP-07: how it was notified as the page showed it
+    /// (<see cref="JurisdictionNotice.DetailsConcurrencyStamp"/>); given, refused likewise when that changed.</param>
+    public async Task RemoveNoticeAsync(Guid id, string jurisdiction, Shown<DateTimeOffset?>? expectedNotifiedAtUtc = null,
+        string? expectedDetailsStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadWithNoticesAsync(db, id, ct);
+        // Already gone, there is nothing of anyone's to lose: the second remove below removes nothing, as before.
+        var shownCode = NoticeCode(jurisdiction).ToUpperInvariant();
+        var notice = c.JurisdictionNotices.FirstOrDefault(n => n.Jurisdiction == shownCode);
+        if (notice is not null
+            && ((expectedNotifiedAtUtc is { } shown && shown.Value != notice.NotifiedAtUtc)
+                || (expectedDetailsStamp is not null && expectedDetailsStamp != notice.DetailsConcurrencyStamp())))
+            throw new StaleEditException(Stamp(notice.NotifiedAtUtc),
+                "Someone else changed this regulator's notice while you were looking. Review it, then remove it again if it's still a mis-entry.");
         var now = _clock.UtcNow;
         var hadNotices = c.JurisdictionNotices.Count;
         c.RemoveNotice(jurisdiction, _user.UserId, now);
@@ -1802,11 +1815,17 @@ public sealed class CaseService
     }
 
     /// <summary>Clears the reported milestone (a mis-entry), reopening the notification countdown.</summary>
-    public async Task ClearReportedAsync(Guid id, CancellationToken ct = default)
+    /// <param name="expectedReportedStamp">The reported time and notices as the page showed them
+    /// (<see cref="Case.ReportedConcurrencyStamp"/>). Given, the clear is refused when a colleague recorded or corrected a
+    /// notice since, so a stale page doesn't delete a regulator's notice nobody here saw and restart its clock.</param>
+    public async Task ClearReportedAsync(Guid id, string? expectedReportedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadWithNoticesAsync(db, id, ct);
+        if (expectedReportedStamp is not null && expectedReportedStamp != c.ReportedConcurrencyStamp())
+            throw new StaleEditException(c.ReportedConcurrencyStamp(),
+                "Someone else recorded or changed a regulator's notice while you were looking. Review the notices, then clear them again if they're still a mis-entry.");
         var wasReported = c.ReportedAtUtc is not null || c.JurisdictionNotices.Count > 0;
         c.ClearReported(_user.UserId, _clock.UtcNow);   // BUG-09: and every jurisdiction's notice
         await db.SaveChangesAsync(ct);
@@ -1842,8 +1861,10 @@ public sealed class CaseService
     /// a hashed correction record keeps the old and new time and the reason, and the change's audited update
     /// carries the same reason. Re-dating a classification change needs the same permission as making one.
     /// </summary>
+    /// <param name="expectedAtUtc">The time the dialog showed for the change. Given, a change a colleague re-dated since is
+    /// refused (<see cref="StaleEditException"/>) rather than moved again over their correction. Null skips the check.</param>
     public async Task CorrectTransitionTimeAsync(Guid id, TransitionKind kind, Guid changeId,
-        DateTimeOffset happenedAtUtc, string reason, CancellationToken ct = default)
+        DateTimeOffset happenedAtUtc, string reason, DateTimeOffset? expectedAtUtc = null, CancellationToken ct = default)
     {
         Require();
         if (kind == TransitionKind.Classification && !_user.Has(Permission.ChangeClassification))
@@ -1851,10 +1872,25 @@ public sealed class CaseService
 
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedAtUtc is { } seen && TransitionTime(c, kind, changeId) is { } current && current != seen)
+            throw new StaleEditException(Stamp(current),
+                $"Someone corrected this to {current.UtcDateTime:yyyy-MM-dd HH:mm} UTC since you opened it, so your correction " +
+                "wasn't saved. Reload to see it, then correct it again if it's still wrong.");
         c.CorrectTransitionTime(kind, changeId, happenedAtUtc, reason, _user.UserId, _clock.UtcNow);
         db.PendingChangeReason = reason.Trim();   // the change row's audited update carries the reason too
         await db.SaveChangesAsync(ct);
     }
+
+    // The time a transition's correction dialog would show for it now (null when it isn't on the case; the domain refuses that).
+    private static DateTimeOffset? TransitionTime(Case c, TransitionKind kind, Guid changeId) => kind switch
+    {
+        TransitionKind.Contained => c.ContainedAtUtc,
+        TransitionKind.Classification => c.ClassificationChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        TransitionKind.Phase => c.StatusChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        TransitionKind.Severity => c.SeverityChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        TransitionKind.Verdict => c.VerdictChanges.FirstOrDefault(x => x.Id == changeId)?.EffectiveAt,
+        _ => null
+    };
 
     public const string SeverityRaiseNeedsReason = "Say why the severity is going up; one line is enough.";
 
@@ -2354,11 +2390,17 @@ public sealed class CaseService
     }
 
     /// <summary>ST-01: moves an event step one place earlier or later among the steps (see <see cref="Case.MoveEventStep"/>).</summary>
-    public async Task MoveEventStepAsync(Guid id, Guid entryId, bool earlier, CancellationToken ct = default)
+    /// <paramref name="expectedNeighbourId"/> is the step the user saw it pass (Guid.Empty when it showed none); a
+    /// colleague's move since would otherwise move it a second place, so a different neighbour is refused with
+    /// <see cref="StaleEditException"/>. Null skips the check.
+    public async Task MoveEventStepAsync(Guid id, Guid entryId, bool earlier, Guid? expectedNeighbourId = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedNeighbourId is { } expected && (c.EventStepNeighbour(entryId, earlier) ?? Guid.Empty) is var now && now != expected)
+            throw new StaleEditException(now.ToString(), "Someone moved the steps since you looked, so this step wasn't moved. " +
+                "The timeline has been reloaded with their change; move it again if it still needs to.");
         c.MoveEventStep(entryId, earlier, _user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
     }
@@ -3099,11 +3141,17 @@ public sealed class CaseService
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task RemoveEntityAsync(Guid id, Guid entityId, CancellationToken ct = default)
+    /// <param name="expectedStamp">The entity's row hash as the page showed it. Given, the removal is refused when someone
+    /// changed the entity since (a colleague's Malicious verdict, say), so a stale row doesn't delete their finding.</param>
+    public async Task RemoveEntityAsync(Guid id, Guid entityId, string? expectedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedStamp is not null && c.Entities.FirstOrDefault(e => e.Id == entityId) is { } current
+            && !string.Equals(current.RowHash ?? "", expectedStamp, StringComparison.Ordinal))
+            throw new StaleEditException(current.RowHash ?? "", "Someone changed this entity while you were looking " +
+                $"(it's now {current.Disposition}), so it wasn't removed. Review it, then remove it again if it should go.");
         c.RemoveEntity(entityId, _user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
     }
@@ -3944,9 +3992,12 @@ public sealed class CaseService
     /// dialog collects when the case has no owner yet, so a playbook doesn't silently create a wall of
     /// unassigned tasks (U-45). Any still-empty owner is left Unassigned. Due dates are computed from now plus
     /// the step's hour offset so a mid-case apply isn't instantly overdue. Returns the number seeded.
+    /// <paramref name="onlyIfMissing"/> (CAP-11's offer): a step whose title is already a task on the case as it
+    /// stands now is skipped, as <see cref="PlaybookOffer.MissingSteps"/> reads it, so two analysts applying the
+    /// same offer from their own open cards don't add every task twice.
     /// </summary>
     public async Task<int> ApplyTemplateAsync(Guid caseId, Guid templateId, IReadOnlyCollection<Guid>? stepIds = null,
-        string? defaultOwner = null, CancellationToken ct = default)
+        string? defaultOwner = null, bool onlyIfMissing = false, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
@@ -3968,6 +4019,12 @@ public sealed class CaseService
         {
             var wanted = stepIds.ToHashSet();
             steps = steps.Where(s => wanted.Contains(s.Id));
+        }
+        // CAP-11: the offer's ticks were read from the page's copy of the case; one a colleague added since is dropped here.
+        if (onlyIfMissing)
+        {
+            var have = new HashSet<string>(c.ActionItems.Select(t => (t.Title ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+            steps = steps.Where(s => have.Add(s.Title.Trim())).ToList();
         }
 
         // The fallback owner for steps with no hint: the case owner if one exists, else the default the Apply
@@ -4508,6 +4565,16 @@ public sealed class CaseService
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, caseId, ct);
         await db.CaseBriefs.Where(b => b.CaseId == caseId && b.IsCurrent).ToListAsync(ct);
+        // A click from a stale brief raised a second task for a question a colleague had answered meanwhile (hiding their
+        // answer on the brief), or for one taken out of the brief: check it against the same reading the composer's
+        // answer does (OpenQuestionAnswers, CAP-23). The question arrives as the brief's plain title.
+        var title = Case.QuestionTaskTitle(question);
+        if (title is not null && !OpenQuestionAnswers.Answerable(c).Any(a =>
+                string.Equals(Case.QuestionTaskTitle(Content.MarkdownService.PlainLine(a.Question)), title, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(
+                c.TasksFollowingUp(question).Any(t => t.Status == ActionItemStatus.Done)
+                    ? "Someone answered that question meanwhile. No task was added: read their answer on the brief."
+                    : "That question is no longer open in the brief. No task was added.");
         c.RaiseTaskFromQuestion(question, _user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
     }
@@ -4541,11 +4608,16 @@ public sealed class CaseService
             "taskcomment" when await db.ActionItemComments.AnyAsync(x => x.Id == sourceId && x.CaseId == caseId, ct) => "Task comment",
             _ => throw new InvalidOperationException("That note or comment isn't on this case.")
         };
+        // Only the page hid an item already promoted, so two stale pages (two analysts, or two tabs) each added it:
+        // judged here on the case as it stands, a second promotion of the same source is refused.
+        var promotedFrom = $"{parts[0]}:{sourceId}";
+        if (c.TimelineEntries.Any(e => e.IsCurrent && e.PromotedFrom == promotedFrom))
+            throw new InvalidOperationException($"That {label.ToLowerInvariant()} is already on the timeline; someone added it while you were working. Refresh to see it.");
 
         c.TimelineEntries.Add(new TimelineEntry
         {
             CaseId = c.Id, Kind = TimelineKind.Investigation, Type = type, OccurredAtUtc = occurredAtUtc,
-            Description = body, Source = label, PromotedFrom = $"{parts[0]}:{sourceId}",
+            Description = body, Source = label, PromotedFrom = promotedFrom,
             CreatedBy = _user.UserId, CreatedAtUtc = _clock.UtcNow
         });
         await db.SaveChangesAsync(ct);
@@ -4826,15 +4898,21 @@ public sealed class CaseService
         body.StartsWith(LegacyCancelledPrefix, StringComparison.Ordinal) ? CancelledPrefix + body[LegacyCancelledPrefix.Length..] : body;
 
     /// <summary>Reassigns a task's owner. A directory user id or free-text external name, or null/blank
-    /// to leave it Unassigned. Change is audited/hash-chained like any other edit.</summary>
+    /// to leave it Unassigned. Change is audited/hash-chained like any other edit.
+    /// <paramref name="expectedStamp"/> is the task's row hash as the row showed it (empty for a task without one): "Take it"
+    /// and the owner picker act on what the row showed, so a colleague's take, reassignment or close since is refused with
+    /// <see cref="StaleEditException"/> rather than silently replaced. Null skips the check.</summary>
     public async Task SetActionItemOwnerAsync(Guid caseId, Guid actionItemId, string? owner,
-        CancellationToken ct = default)
+        string? expectedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, caseId, ct);
         var item = c.ActionItems.FirstOrDefault(a => a.Id == actionItemId)
                    ?? throw new InvalidOperationException("Task not found.");
+        if (expectedStamp is not null && !string.Equals(item.RowHash ?? "", expectedStamp, StringComparison.Ordinal))
+            throw new StaleEditException(item.RowHash ?? "", "Someone changed this task since you last saw it, so the owner " +
+                "wasn't changed. It has been reloaded with their change; choose again if you still want to.");
         item.Owner = CleanTaskOwner(owner);
         item.ModifiedBy = _user.UserId;
         item.ModifiedAtUtc = _clock.UtcNow;

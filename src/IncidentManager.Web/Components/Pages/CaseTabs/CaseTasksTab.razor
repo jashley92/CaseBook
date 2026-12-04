@@ -734,6 +734,7 @@ else
     private List<IncidentManager.Application.Admin.TemplateView>? _applyTemplates;
     private bool _applyingTemplate;
     private IncidentManager.Application.Admin.TemplateView? _applyTemplate;
+    private bool _applyFromOffer;   // CAP-11: the card was opened by the playbook offer
     private readonly HashSet<Guid> _applySelected = [];
     private string? _applyDefaultOwner; // U-45: default owner for hint-less steps when the case has no IC yet
 
@@ -1185,11 +1186,17 @@ else
         _ownerFor = null;
         try
         {
-            await Cases.SetActionItemOwnerAsync(CaseId, t.Id, owner);
+            // The row's owner is replaced, so only if the task is still as the row showed it.
+            await Cases.SetActionItemOwnerAsync(CaseId, t.Id, owner, expectedStamp: t.RowHash ?? "");
             await OnChanged.InvokeAsync();
             Toasts.Success(string.IsNullOrWhiteSpace(owner) ? "Task unassigned"
                 : string.Equals(owner, CurrentUser.UserId, StringComparison.OrdinalIgnoreCase) ? "Task is yours"
                 : $"Task assigned to {Users.DisplayFor(owner)}");
+        }
+        catch (StaleEditException ex)
+        {
+            Toasts.Error(ex.Message);
+            await OnChanged.InvokeAsync();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IncidentManager.Application.Security.ForbiddenException)
         {
@@ -1342,6 +1349,7 @@ else
         _applySelected.Clear();
         _applySelected.UnionWith(missing);
         _applyDefaultOwner = null;
+        _applyFromOffer = true;
     }
 
     private void CancelApplyTemplate()
@@ -1350,6 +1358,7 @@ else
         _applyTemplate = null;
         _applySelected.Clear();
         _applyDefaultOwner = null;
+        _applyFromOffer = false;
     }
 
     private void OnApplyTemplateChanged(ChangeEventArgs e)
@@ -1357,6 +1366,7 @@ else
         _applyTemplate = Guid.TryParse(e.Value?.ToString(), out var id)
             ? _applyTemplates?.FirstOrDefault(t => t.Id == id) : null;
         _applySelected.Clear();
+        _applyFromOffer = false;   // another playbook picked: the usual apply, not the offer
         if (_applyTemplate is not null)
             foreach (var s in _applyTemplate.Steps) _applySelected.Add(s.Id); // all checked by default
     }
@@ -1385,8 +1395,12 @@ else
         if (_applyTemplate is null || _applySelected.Count == 0) return;
         try
         {
-            var n = await Cases.ApplyTemplateAsync(CaseId, _applyTemplate.Id, _applySelected.ToList(), _applyDefaultOwner);
-            Toasts.Success($"Added {n} task{(n == 1 ? "" : "s")} from '{_applyTemplate.Name}'");
+            // CAP-11: the offer only adds what the case still lacks; a colleague may have applied it since this card opened.
+            var n = await Cases.ApplyTemplateAsync(CaseId, _applyTemplate.Id, _applySelected.ToList(), _applyDefaultOwner,
+                onlyIfMissing: _applyFromOffer);
+            var skipped = _applySelected.Count - n;
+            Toasts.Success($"Added {n} task{(n == 1 ? "" : "s")} from '{_applyTemplate.Name}'"
+                + (skipped > 0 ? $"; {skipped} {(skipped == 1 ? "was" : "were")} already on the case" : ""));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException)
         {

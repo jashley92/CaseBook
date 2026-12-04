@@ -29,9 +29,10 @@ public class StaleEditStampTests
         ["AddActionItemAsync"] = Appends, ["AddAssigneeAsync"] = Appends, ["AddEntityAsync"] = Appends,
         ["AddEventStepAsync"] = Appends, ["AddImportedActionItemsAsync"] = Appends, ["AddImportedTimelineEntriesAsync"] = Appends,
         ["AddNoteAsync"] = Appends, ["AddOrMatchEntitiesAsync"] = Appends, ["AddOrMatchEntityAsync"] = Appends,
-        ["AddTechniqueAsync"] = Appends, ["AddPartyAsync"] = Appends,["AddTimelineEntryAsync"] = Appends, ["ApplyTemplateAsync"] = Appends,
+        ["AddTechniqueAsync"] = Appends, ["AddPartyAsync"] = Appends,["AddTimelineEntryAsync"] = Appends,
         ["CreateAsync"] = Appends, ["LinkCaseAsync"] = Appends, ["LinkEntitiesAsync"] = Appends,
-        ["PromoteToTimelineAsync"] = Appends, ["RaiseTaskFromQuestionAsync"] = Appends,
+        ["RaiseTaskFromQuestionAsync"] = Appends,
+        ["PromoteToTimelineAsync"] = "adds a timeline entry, refused when the note or comment is already on the timeline (so a second one, made on a stale view, fails)",
         ["AddOpenQuestionAsync"] = "appends one line to the brief as it stands in the same save (an appended version, WF-30)",
         ["HandOffAsync"] = "adds a handoff entry, and moves only the caller's own open tasks",
         ["EditInvestigationEntryAsync"] = Supersede, ["EditNoteAsync"] = Supersede,
@@ -39,17 +40,13 @@ public class StaleEditStampTests
         ["ReopenAsync"] = OneWay, ["MarkContainedAsync"] = OneWay, ["SupersedeAsync"] = OneWay, ["CompleteActionItemAsync"] = OneWay, ["CancelActionItemAsync"] = OneWay,
         ["ChangeOriginAsync"] = "a transition with a reason, refused when the case already has that origin (so a second one, made on a stale view, fails)",
         ["SetEntityPinnedAsync"] = Toggle, ["SetLegalHoldAsync"] = Toggle, ["SetRestrictedAsync"] = Toggle, ["SetArchivedAsync"] = Toggle,
-        ["RemoveCaseLinkAsync"] = Removes, ["RemoveEntityAsync"] = Removes, ["RemoveNoticeAsync"] = Removes,
+        ["RemoveCaseLinkAsync"] = Removes,
         ["RemoveTechniqueAsync"] = Removes, ["UnlinkAsync"] = Removes, ["UnassignAsync"] = Removes,
         ["AssignAsync"] = Pick, ["ReassignAsync"] = "judged on the case as it stands now (BUG-306): someone already on it keeps their seat",
-        ["SetActionItemOwnerAsync"] = Pick, ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,
-        ["SetReportProfileAsync"] = Pick, ["RenumberAsync"] = Pick, ["MoveEventStepAsync"] = "moves one step one place, relative to where it is now",
+        ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,
+        ["SetReportProfileAsync"] = Pick, ["RenumberAsync"] = Pick,
         ["SaveGraphLayoutAsync"] = "cosmetic node positions, not case content",
-        ["CorrectTransitionTimeAsync"] = Pick,
         ["StageEvidencePackageAsync"] = "CAP-12: changes nothing stored; it holds a single-use ticket, and the download checks the files again (a file withdrawn since is refused)",
-        // Not yet stamped: clearing the reported state from a stale page also clears a notice a colleague just recorded.
-        // Left for the page change that would pass it (reported with BUG-594).
-        ["ClearReportedAsync"] = "a deliberate reset of every notice, confirmed by the user; see the note above",
     };
 
     [Fact]

@@ -1723,6 +1723,7 @@
         _form.Clear();
         foreach (var s in _effective)
             _form[s.Definition.Key] = s.Discovered is null ? s.Value : null;   // CAP-28 discovery: untouched (see Differs)
+        _loadedFrom = _effective.ToDictionary(s => s.Definition.Key, s => s.IsOverridden ? s.Value : null);
 
         _accentColor = _effective.FirstOrDefault(e => e.Definition.Key == "Branding:AccentColor")?.Value;
         _inkColor = _effective.FirstOrDefault(e => e.Definition.Key == "Branding:InkColor")?.Value;
@@ -1738,6 +1739,10 @@
     // BUG-438: the stored layout _layout was loaded from (null when none was stored), kept with unsaved layout edits
     // across reloads, so saving them over a layout another administrator saved since is refused.
     private string? _layoutLoadedFrom;
+    // Each setting is saved whole (a list with every line), so a save carries the stored value its edit was made on (null
+    // when none was stored), kept with the unsaved edit across reloads. Without it a stale page's whole list was written
+    // over a colleague's addition, and neither administrator was told.
+    private Dictionary<string, string?> _loadedFrom = new();
 
     private static string SectionLabel(ReportSection s) => Ui.Label(s);
 
@@ -1943,7 +1948,8 @@
                     if (!Differs(s.Definition.Key)) continue;
                     var value = _form.GetValueOrDefault(s.Definition.Key);
                     var described = Described(s.Definition.Key, s.Value);
-                    notInEffect = await SavedEvenIfNotInEffect(() => Settings.SetAsync(s.Definition.Key, value)) ?? notInEffect;
+                    var loadedFrom = _loadedFrom.GetValueOrDefault(s.Definition.Key);
+                    notInEffect = await SavedEvenIfNotInEffect(() => Settings.SetAsync(s.Definition.Key, value, loadedFrom)) ?? notInEffect;
                     saved.Add(s.Definition.Key);
                     changes.Add(described);
                     changed++;
@@ -2030,10 +2036,11 @@
         var keepBrand = !dropBrand && BrandDirty ? (_accentColor, _inkColor) : ((string?, string?)?)null;
         var keepLayout = !dropLayout && LayoutDirty ? _layout.ToList() : null;
         var keepLayoutFrom = _layoutLoadedFrom;
+        var keepFrom = keep.Keys.ToDictionary(k => k, k => _loadedFrom.GetValueOrDefault(k));
 
         if (!await LoadAsync()) return;   // BUG-601: the newer reload keeps the edits as they are then
 
-        foreach (var (k, v) in keep) _form[k] = v;
+        foreach (var (k, v) in keep) (_form[k], _loadedFrom[k]) = (v, keepFrom[k]);
         if (keepBrand is { } b) (_accentColor, _inkColor) = b;
         if (keepLayout is not null) (_layout, _layoutLoadedFrom) = (keepLayout, keepLayoutFrom);
     }
