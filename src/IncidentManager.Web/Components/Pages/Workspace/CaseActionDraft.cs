@@ -34,6 +34,9 @@ public sealed class CaseActionDraft
     // Reclassify, severity, phase, reopen
     public Classification NewClass { get; set; } = Classification.Incident;
     public string ReclassReason { get; set; } = "";
+    /// <summary>The class the reclassify sheet was opened on, so Apply is refused when a colleague changed it meanwhile
+    /// (a "raise to Incident" picked on an Adverse Event mustn't lower a fresh Breach).</summary>
+    public ExpectedClassification? ReclassFrom { get; set; }
     public CasePhase NewPhase { get; set; } = CasePhase.Triage;
     /// <summary>The phase the case was in when the status sheet opened: the move is picked from it, so Apply is refused
     /// when a colleague has moved the case since (a live reload replaces the case, not this).</summary>
