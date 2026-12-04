@@ -85,9 +85,6 @@ public sealed record CaseViewFacts(Case Case, CaseNotificationDeadlines? Notify,
     public List<string> PartsShown(string view) =>
         (CaseViews.All.FirstOrDefault(v => v.View == view).Parts ?? []).Where(p => p != "Impact" || ImpactMatters || ActiveTab == "Impact").ToList();
 
-    // Report matters on a breach, while a notification deadline runs, or from Recovery; Lessons learned from Post-Incident.
-    private bool ReportMatters => Case.Classification == Classification.Breach || Notify?.Headline is { IsActive: true } || Case.Phase >= CasePhase.Recovery;
-    private bool LessonsMatter => Case.Phase >= CasePhase.PostIncident;
 
     public int? TabCount(string tab)
     {
@@ -104,13 +101,6 @@ public sealed record CaseViewFacts(Case Case, CaseNotificationDeadlines? Notify,
 
     public bool TabHasNew(string tab) => tab != ActiveTab && NewOnTab.GetValueOrDefault(tab) > 0;
 
-    public bool TabQuiet(string tab) => ActiveTab != tab && tab switch
-    {
-        "Report" => !ReportMatters,
-        "Review" => !LessonsMatter,
-        "Audit" => true,
-        _ => false
-    };
 
     public string? TabWhy(string tab) => tab switch
     {

@@ -3,7 +3,7 @@
 <div class="sidebar-brand">
     <span class="bi bi-journal-bookmark-fill brand-mark" aria-hidden="true"></span>
     <span class="brand-titles">
-        <span class="brand-text">Case<span class="brand-accent">Book</span></span>
+        <span>Case<span class="brand-accent">Book</span></span>
         @if (!string.IsNullOrWhiteSpace(_orgName))
         {
             <span class="brand-org" title="@_orgName">@_orgName</span>
@@ -27,8 +27,9 @@
        aria-label="Show or hide the navigation menu" aria-expanded="false" />
 
 <div class="nav-scrollable">
-    @* title attributes double as tooltips when the sidebar is collapsed to icons (data-nav="collapsed"). *@
-    <nav class="flex-column" aria-label="Primary">
+    @* title attributes double as tooltips when the sidebar is collapsed to icons (data-nav="collapsed"). The sidebar
+       itself is the Primary navigation landmark (MainLayout), so this list isn't a second one. *@
+    <div class="flex-column">
         <div class="nav-group-label">Workspace</div>
         <div class="nav-item">
             <NavLink class="nav-link" href="desk" Match="NavLinkMatch.All" title="Desk">
@@ -116,5 +117,6 @@
                 </NavLink>
             </div>
         </AuthorizeView>
-    </nav>
+    </div>
+
 </div>

@@ -3,9 +3,9 @@
    viewer's display zone, the same as the datetime-local input beside them. *@
 <div class="tl-nudges" role="group" aria-label="Adjust the time">
     <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Set(Now)">Now</button>
-    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Shift(TimeSpan.FromHours(-1))" aria-label="One hour earlier">&minus;1 h</button>
-    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Shift(TimeSpan.FromMinutes(-15))" aria-label="15 minutes earlier">&minus;15 min</button>
-    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Shift(TimeSpan.FromMinutes(15))" aria-label="15 minutes later">+15 min</button>
+    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Shift(TimeSpan.FromHours(-1))">&minus;1 h<span class="visually-hidden">, one hour earlier</span></button>
+    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Shift(TimeSpan.FromMinutes(-15))">&minus;15 min<span class="visually-hidden">, 15 minutes earlier</span></button>
+    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => Shift(TimeSpan.FromMinutes(15))">+15 min<span class="visually-hidden">, 15 minutes later</span></button>
 </div>
 
 @code {

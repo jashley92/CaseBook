@@ -67,7 +67,7 @@
                     @* UX-52: the row's act as the task rows have theirs (Done…): a quiet link on the title line, not a button on a
                        line of its own between the title and its detail. *@
                     <button type="button" class="btn btn-link btn-sm p-0 ms-auto im-nn-done" @onclick="BeginMarkReported"
-                            aria-label="@($"Mark notification to {nh.JurisdictionLabel} reported")">Mark reported…</button>
+                            aria-label="@($"Mark reported: the notification to {nh.JurisdictionLabel}")">Mark reported…</button>
                 }
                 <div class="im-nn-sub">
                     @if (!nh.IsActive && Notify.Standing.ReportedAtUtc is { } rep)
@@ -268,7 +268,7 @@
                 {
                     <li>
                         <button type="button" class="im-nn-ent" @onclick="() => OnOpenEntity.InvokeAsync(e.Id)" title="@Ui.EntityDetailsHint(e.Value)">
-                            @if (e.IsPinned) { <span class="bi bi-pin-fill" title="Pinned" aria-label="Pinned"></span> }
+                            @if (e.IsPinned) { <span class="bi bi-pin-fill" title="Pinned" role="img" aria-label="Pinned"></span> }
                             <span class="im-nn-ent-name">@(string.IsNullOrWhiteSpace(e.Label) ? e.Value : e.Label)</span>
                         </button>
                         <VerdictMark Value="e.Disposition" />

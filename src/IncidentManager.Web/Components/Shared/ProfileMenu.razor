@@ -11,7 +11,7 @@
    NotificationBell dropdown pattern (button + backdrop + panel), CSP-safe and theme-aware. *@
 <div class="profile" @ref="_holder">
     <button type="button" class="profile-btn" @ref="_button" @onclick="Toggle"
-            title="@DisplayName" aria-haspopup="true" aria-expanded="@Ui.Aria(_open)" aria-label="Account menu">
+            title="@DisplayName" aria-haspopup="dialog" aria-expanded="@Ui.Aria(_open)" aria-label="@($"{Initials}, account menu")">
         <span class="profile-avatar" aria-hidden="true">@Initials</span>
     </button>
 
@@ -76,7 +76,9 @@
     @if (_open)
     {
         <div class="profile-backdrop" @onclick="Close"></div>
-        <div class="profile-panel" role="menu" aria-label="Account">
+        @* A dialog, not a menu: it holds links, a button and four radio groups, which a menu can't. *@
+        <div class="profile-panel" role="dialog" aria-label="Account">
+
             <div class="profile-id">
                 <span class="profile-avatar profile-avatar-lg" aria-hidden="true">@Initials</span>
                 <div class="profile-id-text">
@@ -105,27 +107,27 @@
             <div class="profile-sep"></div>
 
             <div class="@TourRing(2)">
-                <a class="profile-item" role="menuitem" href="account/notifications" @onclick="Close">
+                <a class="profile-item" href="account/notifications" @onclick="Close">
                     <span class="bi bi-bell" aria-hidden="true"></span>
                     <span>Notifications</span>
                 </a>
-                <a class="profile-item" role="menuitem" href="account/keyboard" @onclick="Close">
+                <a class="profile-item" href="account/keyboard" @onclick="Close">
                     <span class="bi bi-keyboard" aria-hidden="true"></span>
                     <span>Keyboard shortcuts</span>
                 </a>
             </div>
 
-            <a class="profile-item" role="menuitem" href="account/api-tokens" @onclick="Close">
+            <a class="profile-item" href="account/api-tokens" @onclick="Close">
                 <span class="bi bi-key" aria-hidden="true"></span>
                 <span>API tokens</span>
             </a>
             @* S-24: what the user's roles let them do, in plain words. *@
-            <a class="profile-item" role="menuitem" href="account/access" @onclick="Close">
+            <a class="profile-item" href="account/access" @onclick="Close">
                 <span class="bi bi-person-check" aria-hidden="true"></span>
                 <span>My access</span>
             </a>
             @* S-24: lock the session on demand (the same teardown as the idle lock) when stepping away. *@
-            <button type="button" class="profile-item" role="menuitem" @onclick="LockNow"
+            <button type="button" class="profile-item" @onclick="LockNow"
                     title="Ends this session now. Unsaved text is lost.">
                 <span class="bi bi-lock" aria-hidden="true"></span>
                 <span>Lock now</span>
@@ -207,11 +209,11 @@
                 </div>
             }
 
-            <button type="button" class="profile-item" role="menuitem" @onclick="StartTour">
+            <button type="button" class="profile-item" @onclick="StartTour">
                 <span class="bi bi-signpost-split" aria-hidden="true"></span>
                 <span>Show me around</span>
             </button>
-            <button type="button" class="profile-item" role="menuitem" @onclick="() => _about = !_about" aria-expanded="@Ui.Aria(_about)">
+            <button type="button" class="profile-item" @onclick="() => _about = !_about" aria-expanded="@Ui.Aria(_about)">
                 <span class="bi bi-info-circle" aria-hidden="true"></span>
                 <span>About</span>
                 <span class="bi bi-chevron-@(_about ? "up" : "down") profile-item-caret" aria-hidden="true"></span>
@@ -286,10 +288,19 @@
         return InvokeAsync(StateHasChanged);
     }
 
+    // Focus goes back to the avatar when the menu closes (by Escape, the backdrop or a choice), not to the page.
+    private bool _shownOpen;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         await (_popout ??= new Popout(JS, Dismissed)).FollowAsync(_open, _holder, _button);
+        if (_open != _shownOpen)
+        {
+            _shownOpen = _open;
+            await JS.StopAsync(_open ? "imModal.opened" : "imModal.closed", "profile");
+        }
         if (_focusTimeNotice && _timeNotice) await FocusQuietly(_timeNoticeOk);
+
         _focusTimeNotice = false;
         if (!_focusTour || _tour is null) return;
         _focusTour = false;

@@ -3,7 +3,7 @@
 @using IncidentManager.Domain.Enums
 @inject ICurrentUser CurrentUser
 
-<div class="access-summary">
+<div>
     <div class="access-denied-grant-row">
         <span class="access-denied-grant-label">Your role@(CurrentUser.RoleNames.Count == 1 ? "" : "s")</span>
         <span class="access-denied-grant-chips">

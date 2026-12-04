@@ -1,0 +1,63 @@
+{
+  "//": "CAP-46: the query budget of the hot paths, written by QueryBudgetTests with CASEBOOK_UPDATE_BUDGET=1. Review the diff; do not edit by hand.",
+  "Case.Open": {
+    "roundTrips": 35,
+    "saves": 1,
+    "rowsWritten": 1,
+    "rowsRead": 35
+  },
+  "Case.Reopen": {
+    "roundTrips": 38,
+    "saves": 1,
+    "rowsWritten": 1,
+    "rowsRead": 39
+  },
+  "Cases.List": {
+    "roundTrips": 17,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 87
+  },
+  "Cases.List(closed too)": {
+    "roundTrips": 2,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 26
+  },
+  "Cases.List(mine)": {
+    "roundTrips": 2,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 21
+  },
+  "Cases.List(search)": {
+    "roundTrips": 11,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 676
+  },
+  "Desk": {
+    "roundTrips": 19,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 458
+  },
+  "Find(in:notes)": {
+    "roundTrips": 15,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 31
+  },
+  "Find(indicator)": {
+    "roundTrips": 22,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 14
+  },
+  "Find(word)": {
+    "roundTrips": 13,
+    "saves": 0,
+    "rowsWritten": 0,
+    "rowsRead": 30
+  }
+}
