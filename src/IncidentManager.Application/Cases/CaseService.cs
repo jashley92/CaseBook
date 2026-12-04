@@ -2389,11 +2389,17 @@ public sealed class CaseService
     }
 
     /// <summary>ST-01: moves an event step one place earlier or later among the steps (see <see cref="Case.MoveEventStep"/>).</summary>
-    public async Task MoveEventStepAsync(Guid id, Guid entryId, bool earlier, CancellationToken ct = default)
+    /// <paramref name="expectedNeighbourId"/> is the step the user saw it pass (Guid.Empty when it showed none); a
+    /// colleague's move since would otherwise move it a second place, so a different neighbour is refused with
+    /// <see cref="StaleEditException"/>. Null skips the check.
+    public async Task MoveEventStepAsync(Guid id, Guid entryId, bool earlier, Guid? expectedNeighbourId = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadTrackedAsync(db, id, ct);
+        if (expectedNeighbourId is { } expected && (c.EventStepNeighbour(entryId, earlier) ?? Guid.Empty) is var now && now != expected)
+            throw new StaleEditException(now.ToString(), "Someone moved the steps since you looked, so this step wasn't moved. " +
+                "The timeline has been reloaded with their change; move it again if it still needs to.");
         c.MoveEventStep(entryId, earlier, _user.UserId, _clock.UtcNow);
         await db.SaveChangesAsync(ct);
     }

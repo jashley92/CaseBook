@@ -44,7 +44,7 @@ public class StaleEditStampTests
         ["RemoveTechniqueAsync"] = Removes, ["UnlinkAsync"] = Removes, ["UnassignAsync"] = Removes,
         ["AssignAsync"] = Pick, ["ReassignAsync"] = "judged on the case as it stands now (BUG-306): someone already on it keeps their seat",
         ["SetActionItemStatusAsync"] = Pick, ["SetEntityTlpAsync"] = Pick,
-        ["SetReportProfileAsync"] = Pick, ["RenumberAsync"] = Pick, ["MoveEventStepAsync"] = "moves one step one place, relative to where it is now",
+        ["SetReportProfileAsync"] = Pick, ["RenumberAsync"] = Pick,
         ["SaveGraphLayoutAsync"] = "cosmetic node positions, not case content",
         ["StageEvidencePackageAsync"] = "CAP-12: changes nothing stored; it holds a single-use ticket, and the download checks the files again (a file withdrawn since is refused)",
     };
