@@ -99,14 +99,18 @@
     private readonly InFlight _saving = new();
     private bool _disposed;
 
-    private CaseOrigin Target => Case.Origin == CaseOrigin.ThirdParty ? CaseOrigin.InternalDetection : CaseOrigin.ThirdParty;
+    // Which way an open form goes is fixed when it opens: a colleague's origin change reaching the open form must not
+    // turn this save into the opposite change (undoing theirs and clearing their vendor). Such a save is refused instead.
+    private CaseOrigin _to;
+    private CaseOrigin Target => _editing ? _to : Flip(Case.Origin);
+    private static CaseOrigin Flip(CaseOrigin o) => o == CaseOrigin.ThirdParty ? CaseOrigin.InternalDetection : CaseOrigin.ThirdParty;
 
     public static string Label(CaseOrigin o) => o == CaseOrigin.ThirdParty ? "Third-party / vendor" : "Internal detection";
 
     protected override void OnInitialized() =>
         Edits.Track(this, "the case's origin you're changing", () => _editing && (_reason.Length > 0 || _vendor.Length > 0), Region);
 
-    private void Begin() => (_vendor, _contact, _ref, _reason, _where, _error, _editing) = ("", "", "", "", null, null, true);
+    private void Begin() => (_to, _vendor, _contact, _ref, _reason, _where, _error, _editing) = (Flip(Case.Origin), "", "", "", "", null, null, true);
 
     private void Cancel() => (_editing, _error) = (false, null);
 
@@ -114,7 +118,7 @@
 
     private async Task SaveCore()
     {
-        var to = Target;
+        var to = _to;
         try
         {
             await Cases.ChangeOriginAsync(Case.Id, to, _vendor, _contact, _ref, _reason, _where ?? StepEnvironment.Ours);
