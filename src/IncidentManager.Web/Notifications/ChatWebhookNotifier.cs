@@ -158,6 +158,8 @@ public sealed class ChatWebhookNotifier : IChatNotifier
         if (!SiemWebhookUrl.IsAcceptable(url, out var reason))
         {
             _logger.LogWarning("Chat webhook URL rejected ({Reason}); message not posted. Configure an https webhook URL.", reason);
+            // Counted, as the other refusals are: a server-config URL isn't checked on save, so Diagnostics is where it shows.
+            _health?.RecordFailure(DeliveryHealth.Chat, $"the webhook URL was refused ({reason})");
             return $"The webhook URL was refused ({reason}). Use an https URL.";
         }
 
