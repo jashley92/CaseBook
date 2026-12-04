@@ -130,6 +130,20 @@ public sealed class EvidenceIntegrityVerifier
                 drifts.Add(new EvidenceDrift(r.Id, r.CaseId, r.CaseNumber, r.OriginalFileName, r.Sha256, actual, k, detail!));
         }
 
+        // A purge doesn't take the gate, so one can delete a file after its row was read above: that file is gone on
+        // purpose, not missing, so it's dropped from the run rather than alarmed as possible tampering.
+        if (drifts.Any(d => d.Kind == EvidenceDriftKind.Missing))
+        {
+            var missing = drifts.Where(d => d.Kind == EvidenceDriftKind.Missing).Select(d => d.EvidenceId).ToList();
+            HashSet<Guid> purged;
+            using (var db = _factory.CreateDbContext())
+                purged = (await db.Evidence.AsNoTracking().IgnoreQueryFilters()
+                    .Where(e => missing.Contains(e.Id) && e.PurgedAtUtc != null).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+            drifts.RemoveAll(d => purged.Contains(d.EvidenceId));
+            rows.RemoveAll(r => purged.Contains(r.Id));
+            known?.ExceptWith(purged);
+        }
+
         return new EvidenceVerificationResult(rows.Count, drifts, _clock.UtcNow,
             all ? null : rows.Select(r => r.Id).ToHashSet(), known);
     }

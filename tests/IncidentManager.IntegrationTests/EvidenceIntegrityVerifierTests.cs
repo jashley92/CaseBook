@@ -201,6 +201,45 @@ public sealed class EvidenceIntegrityVerifierTests : IDisposable
         drift.ActualSha256.Should().BeNull();
     }
 
+    // Opens like the real store, but purges the target file (its row marked, then its bytes deleted, as both purge paths
+    // do) just before the run reaches it: the purge lands after the run read its rows.
+    private sealed class PurgeMidRunStore(IEvidenceStore inner, string target, Func<Task> purge) : IEvidenceStore
+    {
+        public Task<StoredEvidence> SaveAsync(Guid caseId, Stream content, CancellationToken ct = default) => inner.SaveAsync(caseId, content, ct);
+        public async Task<Stream> OpenReadAsync(string storagePath, CancellationToken ct = default)
+        {
+            if (storagePath == target) await purge();
+            return await inner.OpenReadAsync(storagePath, ct);
+        }
+        public Task<Stream> OpenReadAsync(string storagePath, bool? encrypted, CancellationToken ct = default) => OpenReadAsync(storagePath, ct);
+    }
+
+    [Fact]
+    public async Task A_file_purged_during_the_run_is_not_reported_missing_or_alarmed()
+    {
+        var caseId = await SeedCaseAsync();
+        var (id, storagePath) = await UploadAsync(caseId, "purged.bin", "purge-me");
+        await UploadAsync(caseId, "kept.bin", "keep-me");
+        var store = new PurgeMidRunStore(Store(), storagePath, async () =>
+        {
+            await using (var db = NewContext())
+            {
+                var row = await db.Evidence.SingleAsync(e => e.Id == id);
+                row.PurgedAtUtc = _clock.UtcNow;
+                await db.SaveChangesAsync();
+            }
+            File.Delete(AbsPathFor(storagePath));
+        });
+        var monitor = new EvidenceIntegrityMonitor();
+        var notifier = new CapturingNotifier();
+
+        var result = await new EvidenceIntegrityVerifier(NewFactory(), store, _clock, monitor, notifier).VerifyAndTrackAsync(0, 1);
+
+        result.Drifts.Should().BeEmpty("an administrator's purge isn't a missing (possibly tampered) file");
+        result.CheckedCount.Should().Be(1, "only the file still stored was checked");
+        notifier.Calls.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_unreadable_file_is_reported_as_unreadable()
     {
