@@ -85,7 +85,7 @@ public sealed class CaseRemovalService(
     {
         AdminActionPermissions.Require<CaseRemovalService>(user, siem);
         using var db = factory.CreateDbContext();
-        var c = await db.Cases.IgnoreQueryFilters().Include(x => x.DataElements).Include(x => x.Assignments)
+        var c = await db.Cases.IgnoreQueryFilters().Include(x => x.DataElements).Include(x => x.Assignments).AsSplitQuery()
                     .FirstOrDefaultAsync(x => x.Id == caseId, ct)
                 ?? throw new InvalidOperationException("That case wasn't found.");
         EnsureMaySee(c.IsRestricted, c.IncidentCommander, c.Assignments.Select(a => a.UserId));
