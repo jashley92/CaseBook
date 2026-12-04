@@ -122,6 +122,22 @@ public sealed class EmailTemplateAdminServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reset_from_a_page_opened_before_a_colleagues_save_is_refused_and_keeps_their_text()
+    {
+        await NewService().SaveAsync("assignment", "Mine", "<p>mine</p>");
+        var opened = (await NewService().GetAsync("assignment")).Stamp;
+        // A colleague saves newer wording after this page loaded.
+        await NewService().SaveAsync("assignment", "Theirs", "<p>theirs</p>", opened);
+
+        await NewService().Invoking(s => s.ResetAsync("assignment", opened))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Someone changed the email template*");
+
+        (await NewService().GetAsync("assignment")).EffectiveSubject.Should().Be("Theirs");
+        await NewService().ResetAsync("assignment", (await NewService().GetAsync("assignment")).Stamp);   // a current page resets
+        (await NewService().GetAsync("assignment")).IsOverridden.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Reset_reverts_to_the_default()
     {
         var svc = NewService();

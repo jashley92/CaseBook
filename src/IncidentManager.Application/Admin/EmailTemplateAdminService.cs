@@ -137,8 +137,11 @@ public sealed class EmailTemplateAdminService
         _reloader.ReloadOrThrow();   // BUG-270
     }
 
-    /// <summary>Removes both overrides so the template reverts to its built-in default. Audited; no-op if unset.</summary>
-    public async Task ResetAsync(string id, CancellationToken ct = default)
+    /// <summary>Removes both overrides so the template reverts to its built-in default. Audited; no-op if unset.
+    /// <paramref name="expectedStamp"/> is the template's <see cref="EmailTemplateView.Stamp"/> when the page loaded: a
+    /// reset from a page opened before a colleague's save would delete their wording for good (the audit keeps only the
+    /// id), so it is refused, as SaveAsync does. Null skips the check.</summary>
+    public async Task ResetAsync(string id, string? expectedStamp = null, CancellationToken ct = default)
     {
         AdminActionPermissions.Require<EmailTemplateAdminService>(_user);
         var def = EmailTemplateCatalog.ById(id) ?? throw new InvalidOperationException($"'{id}' is not a known email template.");
@@ -148,20 +151,25 @@ public sealed class EmailTemplateAdminService
         {
             try
             {
-                await ResetOnceAsync(def, ct);
+                await ResetOnceAsync(def, expectedStamp, ct);
                 return;
             }
             catch (ConcurrentEditException) when (attempt < 2) { }
         }
     }
 
-    private async Task ResetOnceAsync(EmailTemplateDefinition def, CancellationToken ct)
+    private async Task ResetOnceAsync(EmailTemplateDefinition def, string? expectedStamp, CancellationToken ct)
     {
         using var db = _factory.CreateDbContext();
-        var rows = await db.AppSettings
-            .Where(s => s.Key == EmailTemplateCatalog.SubjectKey(def.Id) || s.Key == EmailTemplateCatalog.BodyKey(def.Id))
-            .ToListAsync(ct);
+        var subjectKey = EmailTemplateCatalog.SubjectKey(def.Id);
+        var bodyKey = EmailTemplateCatalog.BodyKey(def.Id);
+        var rows = await db.AppSettings.Where(s => s.Key == subjectKey || s.Key == bodyKey).ToListAsync(ct);
         if (rows.Count == 0) return;
+        string? Value(string key) => rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase))?.Value;
+        // A change landing between this read and the delete fails the delete; the retry reads again and is refused here.
+        if (expectedStamp is not null && !string.Equals(StampOf(Value(subjectKey), Value(bodyKey)), expectedStamp, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Someone changed the email template \"{def.Title}\" since you opened it, so it wasn't reset: " +
+                "that would have deleted their change. Reload the page, then reset it again if you still want to.");
         db.AppSettings.RemoveRange(rows);
         await db.SaveChangesAsync(ct);
         _siem.ReferenceDataChanged(_user, ReferenceDataKinds.EmailTemplate, $"{def.Id} (reset to the built-in)", ReferenceDataAction.Changed);   // CAP-06

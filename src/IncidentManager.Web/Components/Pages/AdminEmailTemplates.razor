@@ -303,7 +303,7 @@ else
         try
         {
             string? notInEffect = null;   // BUG-526: as for Save
-            try { await Templates.ResetAsync(_selectedId); }
+            try { await Templates.ResetAsync(_selectedId, _stamp); }   // a stale page can't delete a colleague's newer wording
             catch (SettingsNotInEffectException ex) { notInEffect = ex.Message; }
             if (!await ReloadViewsAsync()) return;
             var v = Selected;
