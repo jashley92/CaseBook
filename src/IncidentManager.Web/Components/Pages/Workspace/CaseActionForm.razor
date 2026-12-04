@@ -624,7 +624,9 @@
                             : AsksContainedAt(D.NewPhase) && D.ContainedAt is { } lca   // FR-51
                                 ? new CaseService.ContainmentDecision(WallClock.ToUtc(lca, TimeDisp.Zone), null)
                                 : null,
-                        resolvedAtUtc: Case.SkipsRecovery(D.NewPhase) && D.ResolvedAt is { } ra ? WallClock.ToUtc(ra, TimeDisp.Zone) : null);
+                        resolvedAtUtc: Case.SkipsRecovery(D.NewPhase) && D.ResolvedAt is { } ra ? WallClock.ToUtc(ra, TimeDisp.Zone) : null,
+                        expectedFromPhase: D.PhaseFrom);
+                    if (!Reopened) D.PhaseFrom = D.NewPhase;
                     if (!Reopened) D.PhaseReason = null;
                     if (!Reopened) (D.WasContained, D.ContainedAt, D.ContainmentNotNeededReason, D.ResolvedAt) = (null, null, null, null);
                     done = $"Phase changed to {Ui.Label(D.NewPhase)}";
@@ -753,8 +755,12 @@
             // deliberate re-apply overwrites (mirrors the details/impact editors, FR-06).
             if (D.Name == "legal") D.LegalBaseline = ex.CurrentStamp;
             else if (D.Name == "materiality") D.MaterialityBaseline = ex.CurrentStamp;
-            D.Error = ex.Message + " Your entries weren't saved. Review the current values, then select Apply again to overwrite them, or Cancel to discard yours.";
+            else if (D.Name == "status" && Enum.TryParse<CasePhase>(ex.CurrentStamp, out var now)) D.PhaseFrom = now;   // moved by a colleague
+            D.Error = D.Name == "status"
+                ? ex.Message + " Your move wasn't applied."
+                : ex.Message + " Your entries weren't saved. Review the current values, then select Apply again to overwrite them, or Cancel to discard yours.";
             await OnStale.InvokeAsync();
+            if (D.Name == "status") await OnTargetChanged.InvokeAsync("status");   // the gate for a move from the new phase
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
