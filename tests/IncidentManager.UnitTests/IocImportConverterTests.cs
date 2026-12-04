@@ -230,6 +230,19 @@ public class IocImportConverterTests
     }
 
     [Fact]
+    public void A_pasted_answer_whose_first_line_starts_with_a_bracket_is_still_read_for_its_object()
+    {
+        // A chat line such as "[Draft]" before a fenced document skipped the object finder, so the document was read as
+        // an indicator CSV and its JSON lines became indicators.
+        var r = IocImportConverter.Convert(
+            "[Draft] Here is the bundle:\n```json\n{ \"type\": \"bundle\", \"id\": \"bundle--1\", \"objects\": [\n" +
+            "  { \"type\": \"indicator\", \"spec_version\": \"2.1\", \"id\": \"indicator--1\", \"pattern\": \"[domain-name:value = 'evil.example']\", \"pattern_type\": \"stix\" } ] }\n```\n");
+
+        r.Format.Should().Be(ImportSourceFormat.StixBundle);
+        r.Document!.Entities!.Select(e => e.Value).Should().Equal("evil.example");
+    }
+
+    [Fact]
     public void A_header_naming_the_indicator_column_by_its_type_is_a_header(/* BUG-351 */)
     {
         var r = IocImportConverter.Convert("ip,verdict,comment,tlp\r\n198.51.100.7,suspect,seen in wave 2,TLP:AMBER\r\n203.0.113.9,,,\r\n");
