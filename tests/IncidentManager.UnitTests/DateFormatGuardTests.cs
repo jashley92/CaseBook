@@ -55,6 +55,22 @@ public sealed partial class DateFormatGuardTests
         agenda.Should().NotContain("TimeDisp.Short(d)");
     }
 
+    // WF-64: the Now/Next panel, the Briefing and Find printed a task due through Brief, in the viewer's zone, so a New
+    // York organization's bare-date "due Sat 5 Dec" read "Sun 04:59" for a viewer on UTC while the Tasks tab said 5 Dec.
+    [Fact]
+    public void Now_next_Briefing_and_Find_print_a_task_due_on_the_organizations_calendar()
+    {
+        var pages = Path.Combine(WebRoot(), "Components", "Pages");
+        foreach (var page in new[] { Path.Combine("CaseTabs", "CaseNowNext.razor"), Path.Combine("CaseTabs", "CaseBriefing.razor"), "FindPage.razor" })
+        {
+            var text = File.ReadAllText(Path.Combine(pages, page));
+            text.Should().Contain("TimeDisp.BriefDue(due, now, OrgZone.Current)", page);
+            text.Should().NotContain("\"overdue · \" : \"\")@TimeDisp.Brief(due, now)", page);
+            text.Should().NotContain("\"overdue, was due \" : \"\")@TimeDisp.Brief(due, now)", page);
+            text.Should().NotContain("· due @TimeDisp.Brief(due, now)</span> }", page);
+        }
+    }
+
     // The access log labelled its First/Last seen columns with today's offset (TimeDisp.Label) but printed each row at
     // that row's own offset (TimeDisp.Stamp), so in Local mode a row from the other side of a DST change read an hour
     // off. It is an audit page, filtered by UTC days: it shows UTC, like the case audit tab.
