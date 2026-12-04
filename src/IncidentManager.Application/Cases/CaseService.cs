@@ -4122,14 +4122,50 @@ public sealed class CaseService
     }
 
     /// <summary>
+    /// BUG-129's class, for moves: moving a file writes each case's number into the other's records (the withdrawal reason
+    /// and "MovedOut" custody left here name the case it went to; the copy's "MovedIn" custody names this one), both with
+    /// the reason. When either case is restricted and the other's audience is wider or different, what would be exposed,
+    /// so the move form can warn and ask for a tick; null when nothing would (or either case isn't visible).
+    /// </summary>
+    public async Task<string?> MoveExposureAsync(Guid caseId, string toCaseNumber, CancellationToken ct = default)
+    {
+        using var db = _factory.CreateDbContext();
+        var number = (toCaseNumber ?? "").Trim();
+        var to = await Scoped(db.Cases.AsNoTracking()).Where(c => c.CaseNumber == number).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+        return to is { } toId && toId != caseId ? await MoveExposureCoreAsync(db, caseId, toId, ct) : null;
+    }
+
+    private async Task<string?> MoveExposureCoreAsync(IAppDbContext db, Guid fromId, Guid toId, CancellationToken ct)
+    {
+        var cases = await Scoped(db.Cases.AsNoTracking()).Where(c => c.Id == fromId || c.Id == toId)
+            .Select(c => new { c.Id, c.CaseNumber, c.IsRestricted, c.IncidentCommander, Team = c.Assignments.Select(a => a.UserId).ToList() })
+            .ToListAsync(ct);
+        if (cases.FirstOrDefault(c => c.Id == fromId) is not { } from || cases.FirstOrDefault(c => c.Id == toId) is not { } to) return null;
+        // Exposure's "duplicate" is this case (its number goes in the copy's custody on the other), its "kept" case the
+        // one the file goes to (its number goes in this file's withdrawal and custody here).
+        if (Exposure(from.IsRestricted, from.IncidentCommander, from.Team, to.IsRestricted, to.IncidentCommander, to.Team, 0) is not { } e)
+            return null;
+        var said = new List<string>();
+        if (e.DuplicateExposed)
+            said.Add($"This case is restricted, and not everyone who can see {to.CaseNumber} can see it. They'll all see this case's " +
+                     "number and the reason in the moved file's chain of custody there.");
+        if (e.KeptNumberExposed)
+            said.Add($"{to.CaseNumber} is restricted, and not everyone who can see this case can see it. They'll all see its number " +
+                     "and the reason in this file's withdrawal and chain of custody here.");
+        return string.Join(" ", said);
+    }
+
+    /// <summary>
     /// For a file filed on the wrong case: copies its bytes to the case it belongs on (checked against its SHA-256), records
     /// it there with its description, collection details and a "MovedIn" custody event naming where it came from and who
     /// first uploaded it, and withdraws it here with the reason and a "MovedOut" event. One save; the copy is discarded if it
     /// fails. Needs need-to-know on both cases; refused as a withdrawal is (a notice or a screenshot names it), across
     /// exercise and live cases, and when the other case holds the file already.
     /// </summary>
+    /// <param name="acknowledgeExposure">The caller confirmed what <see cref="MoveExposureAsync"/> said would be seen by
+    /// people who can't see the restricted case.</param>
     public async Task<Guid> MoveEvidenceAsync(Guid caseId, Guid evidenceId, string toCaseNumber, string reason, string? expectedStamp = null,
-        CancellationToken ct = default)
+        bool acknowledgeExposure = false, CancellationToken ct = default)
     {
         Require();
         if (_evidenceStore is null) throw new InvalidOperationException("Evidence can't be moved on this server.");
@@ -4144,6 +4180,8 @@ public sealed class CaseService
         if (to.Id == from.Id) throw new ArgumentException("That's this case. Choose the case the file belongs on.");
         if (to.IsExercise != from.IsExercise)
             throw new InvalidOperationException("An exercise case and a live case don't share evidence. Upload it to the other case if it belongs there.");
+        if (!acknowledgeExposure && await MoveExposureCoreAsync(db, from.Id, to.Id, ct) is { } exposed)
+            throw new InvalidOperationException(exposed + " Confirm it to move the file.");
         var ev = await db.Evidence.Include(e => e.CustodyEvents).FirstOrDefaultAsync(e => e.Id == evidenceId && e.CaseId == caseId, ct)
                  ?? throw new InvalidOperationException("That evidence isn't on this case.");
         if (expectedStamp is not null && !string.Equals(ev.RowHash ?? "", expectedStamp, StringComparison.Ordinal))

@@ -143,6 +143,38 @@ public sealed class EvidenceAfterlifeTests : IDisposable
         await ChainIsValidAsync(db);
     }
 
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task Moving_a_file_between_a_restricted_case_and_an_open_one_is_refused_until_the_exposure_is_confirmed(string provider /* BUG-129's class, for moves */)
+    {
+        using var db = Open(provider);
+        var open = await OpenCaseAsync(db, "Open");
+        var restricted = await OpenCaseAsync(db, "Restricted");
+        await using (var ctx = db.NewContext())
+            await ctx.Cases.Where(c => c.Id == restricted).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsRestricted, true));
+        var openNumber = await RowCaseNumberAsync(db, open);
+        var restrictedNumber = await RowCaseNumberAsync(db, restricted);
+        var toRestricted = await UploadAsync(db, open, "belongs-on-r.eml", "Subject: r");
+        var toOpen = await UploadAsync(db, restricted, "belongs-on-n.eml", "Subject: n");
+
+        // Open -> restricted: the withdrawal and MovedOut left on the open case would name the restricted case.
+        (await Cases(db).MoveExposureAsync(open, restrictedNumber)).Should().Contain("restricted");
+        var unconfirmed = () => Cases(db).MoveEvidenceAsync(open, toRestricted, restrictedNumber, "Belongs on the restricted case");
+        await unconfirmed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*restricted*Confirm*");
+        (await RowAsync(db, toRestricted)).IsWithdrawn.Should().BeFalse("nothing was written");
+
+        // Restricted -> open: the MovedIn on the open case's copy would name the restricted case.
+        (await Cases(db).MoveExposureAsync(restricted, openNumber)).Should().Contain("restricted");
+        var back = () => Cases(db).MoveEvidenceAsync(restricted, toOpen, openNumber, "Belongs on the open case");
+        await back.Should().ThrowAsync<InvalidOperationException>().WithMessage("*restricted*Confirm*");
+        (await RowAsync(db, toOpen)).IsWithdrawn.Should().BeFalse("nothing was written");
+
+        await Cases(db).MoveEvidenceAsync(open, toRestricted, restrictedNumber, "Belongs on the restricted case", acknowledgeExposure: true);
+        (await RowAsync(db, toRestricted)).WithdrawnReason.Should().Contain(restrictedNumber, "the analyst confirmed it");
+        await Cases(db).MoveEvidenceAsync(restricted, toOpen, openNumber, "Belongs on the open case", acknowledgeExposure: true);
+        (await RowAsync(db, toOpen)).IsWithdrawn.Should().BeTrue();
+    }
+
     private static async Task<string> RowCaseNumberAsync(TestDatabase db, Guid caseId)
     {
         await using var ctx = db.NewContext();

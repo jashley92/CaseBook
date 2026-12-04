@@ -132,9 +132,20 @@
                         {
                             <label class="form-label small mb-0 mt-1" for="evp-move-to">Case number</label>
                             <input id="evp-move-to" class="form-control form-control-sm" style="max-width:20rem" @bind="_moveTo" @bind:event="oninput"
-                                   disabled="@_withdrawBusy" placeholder="e.g. 2026-0142" />
+                                   @bind:after="ClearMoveExposure" disabled="@_withdrawBusy" placeholder="e.g. 2026-0142" />
                             <div class="form-text">It's copied there with its hash, collection details and description (checked against its
                                 SHA-256), with a custody entry naming this case, and withdrawn here.</div>
+                            @if (_moveExposure is not null)
+                            {
+                                @* A restricted case's number reaching people who can't see it, as supersede asks (BUG-129). *@
+                                <div class="alert alert-warning py-2 px-2 small mt-2 mb-0">
+                                    <p class="mb-1">@_moveExposure</p>
+                                    <div class="form-check mb-0">
+                                        <input class="form-check-input" type="checkbox" id="evp-move-ack" @bind="_moveAck" disabled="@_withdrawBusy" />
+                                        <label class="form-check-label" for="evp-move-ack">I understand; move it anyway</label>
+                                    </div>
+                                </div>
+                            }
                         }
                     </div>
                     <label class="form-label small mb-0" for="evp-withdraw-why">Why is it being withdrawn? <span class="text-muted">(required)</span></label>
@@ -144,7 +155,7 @@
                     @if (_withdrawError is not null) { <div class="text-danger small mb-2" role="alert">@_withdrawError</div> }
                     <div class="d-flex gap-2 justify-content-end">
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelWithdraw">Cancel</button>
-                        <button type="button" class="btn btn-sm btn-danger" disabled="@(_withdrawBusy || string.IsNullOrWhiteSpace(_withdrawReason) || (_moveIt && string.IsNullOrWhiteSpace(_moveTo)))"
+                        <button type="button" class="btn btn-sm btn-danger" disabled="@(_withdrawBusy || string.IsNullOrWhiteSpace(_withdrawReason) || (_moveIt && (string.IsNullOrWhiteSpace(_moveTo) || (_moveExposure is not null && !_moveAck))))"
                                 @onclick="() => SaveWithdraw(ev)">@(_moveIt ? "Move the file" : "Withdraw the file")</button>
                     </div>
                 </section>
@@ -365,11 +376,15 @@
     {
         if (_withdrawOpen) return;   // C7: what's typed stays
         (_withdrawOpen, _withdrawReason, _withdrawError, _withdrawStamp, _moveIt, _moveTo) = (true, null, null, ev.RowHash ?? "", false, null);
+        ClearMoveExposure();
     }
 
     // Moving instead of only withdrawing, and to which case.
     private bool _moveIt;
     private string? _moveTo;
+    private string? _moveExposure;   // what the move would show people who can't see a restricted case; the tick confirms it
+    private bool _moveAck;
+    private void ClearMoveExposure() => (_moveExposure, _moveAck) = (null, false);
 
     private int WindowDays => IncidentManager.Application.Evidence.EvidenceWithdrawal.WindowDays(EvidenceOptions.CurrentValue);
 
@@ -423,7 +438,12 @@
             if (_moveIt)
             {
                 var to = (_moveTo ?? "").Trim();
-                await Cases.MoveEvidenceAsync(Case.Id, ev.Id, to, _withdrawReason.Trim(), _withdrawStamp);
+                if (_moveExposure is null && await Cases.MoveExposureAsync(Case.Id, to) is { } exposure)
+                {
+                    if (_showing.IsCurrent(shown)) _moveExposure = exposure;   // shown with a tick to confirm before the move is sent
+                    return;
+                }
+                await Cases.MoveEvidenceAsync(Case.Id, ev.Id, to, _withdrawReason.Trim(), _withdrawStamp, acknowledgeExposure: _moveAck);
                 Toasts.Success($"File moved to {to}, and withdrawn here. Both chains of custody say so.");
             }
             else
@@ -536,6 +556,7 @@
         _preview = null;
         _previewLoading = _previewMissing = _addingTask = _transferOpen = _collEditing = _withdrawOpen = _reinstateOpen = _moveIt = false;
         _reinstateReason = _reinstateError = _moveTo = null;
+        ClearMoveExposure();
         _xferTo = _xferHow = _xferWhy = _xferError = _collError = _withdrawReason = _withdrawError = null;
         if (EvidenceId is { } id) await LoadCustody(id);
     }
