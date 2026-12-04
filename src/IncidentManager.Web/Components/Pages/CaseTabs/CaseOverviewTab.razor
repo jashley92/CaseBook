@@ -1071,16 +1071,28 @@
         }
     }
 
-    private Task ClearReported() =>
-        RequestConfirm.InvokeAsync(("Clear the reported milestone? The notification countdown will resume.", "Clear",
-            () => _removing.Run(ClearReportedCore)));
-
-    private async Task ClearReportedCore()
+    // The notices as the page showed them go with the clear, so one a colleague recorded or corrected while the confirm
+    // was open is refused rather than deleted unseen.
+    private Task ClearReported()
     {
-        await Cases.ClearReportedAsync(CaseId);
+        var shown = Case.ReportedConcurrencyStamp();
+        return RequestConfirm.InvokeAsync(("Clear the reported milestone? The notification countdown will resume.", "Clear",
+            () => _removing.Run(() => ClearReportedCore(shown))));
+    }
+
+    private async Task ClearReportedCore(string shown)
+    {
+        try
+        {
+            await Cases.ClearReportedAsync(CaseId, shown);
+            Toasts.Success("Reported milestone cleared");
+        }
+        catch (StaleEditException ex)
+        {
+            Toasts.Error(ex.Message);   // the notices reload below with the colleague's
+        }
         await LoadDeadlines();
         await OnChanged.InvokeAsync();
-        Toasts.Success("Reported milestone cleared");
     }
 
     private static string RemainingLabel(TimeSpan rem)

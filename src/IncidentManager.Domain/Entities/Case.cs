@@ -2396,6 +2396,14 @@ public class Case : AuditableEntity, IHashableEntity
         string.Join(',', DataElements.Select(d => d.ElementKey).OrderBy(k => k, StringComparer.Ordinal)),
         AffectedStates);
 
+    /// <summary>Signature of what "Clear reported milestone" takes back: the reported time and every regulator's notice
+    /// (its code, time and how it was notified). See <see cref="ClearReported"/>. Needs <see cref="JurisdictionNotices"/> loaded.</summary>
+    public string ReportedConcurrencyStamp() => string.Join(StampSep,
+        new[] { ReportedAtUtc?.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) ?? "" }
+            .Concat(JurisdictionNotices.OrderBy(n => n.Jurisdiction, StringComparer.OrdinalIgnoreCase)
+                .Select(n => string.Join('|', n.Jurisdiction.ToUpperInvariant(),
+                    n.NotifiedAtUtc.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), n.DetailsConcurrencyStamp()))));
+
     /// <summary>Signature of the "Legal referral" editor's fields (referral state, contact, relevance note).
     /// See <see cref="ReferToLegal"/>. REL-02: extends the FR-06 optimistic-concurrency check to this
     /// think-time modal so a concurrent referral edit isn't silently clobbered.</summary>

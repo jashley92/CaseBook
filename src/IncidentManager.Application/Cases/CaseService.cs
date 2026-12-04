@@ -1814,12 +1814,18 @@ public sealed class CaseService
     }
 
     /// <summary>Clears the reported milestone (a mis-entry), reopening the notification countdown.</summary>
-    public async Task ClearReportedAsync(Guid id, CancellationToken ct = default)
+    /// <param name="expectedReportedStamp">The reported time and notices as the page showed them
+    /// (<see cref="Case.ReportedConcurrencyStamp"/>). Given, the clear is refused when a colleague recorded or corrected a
+    /// notice since, so a stale page doesn't delete a regulator's notice nobody here saw and restart its clock.</param>
+    public async Task ClearReportedAsync(Guid id, string? expectedReportedStamp = null, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
         var c = await LoadWithNoticesAsync(db, id, ct);
-        var wasReported = c.ReportedAtUtc is not null || c.JurisdictionNotices.Count > 0;
+        if (expectedReportedStamp is not null && expectedReportedStamp != c.ReportedConcurrencyStamp())
+            throw new StaleEditException(c.ReportedConcurrencyStamp(),
+                "Someone else recorded or changed a regulator's notice while you were looking. Review the notices, then clear them again if they're still a mis-entry.");
+        var wasReported =c.ReportedAtUtc is not null || c.JurisdictionNotices.Count > 0;
         c.ClearReported(_user.UserId, _clock.UtcNow);   // BUG-09: and every jurisdiction's notice
         await db.SaveChangesAsync(ct);
         // CAP-06 review: only when something was taken back (a stale page's second clear changes nothing).
