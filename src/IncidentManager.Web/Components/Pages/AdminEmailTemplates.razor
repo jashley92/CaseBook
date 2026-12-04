@@ -167,6 +167,7 @@ else
     private string? _previewHtml;
     private string? _testRecipient;
     private string? _error;
+    private string? _previewError;   // the error the last preview put up, if it is the one showing
     private bool _busy;
 
     private EmailTemplateView? Selected => _views?.FirstOrDefault(v => v.Id == _selectedId);
@@ -249,11 +250,13 @@ else
             var (_, html) = await Composer.PreviewAsync(id, _subject, _body);
             if (id != _selectedId) return;
             _previewHtml = html;
-            _error = null;
+            // The preview queued by typing can land after a Save, Reset or Send test refusal; it clears only its own error.
+            if (ReferenceEquals(_error, _previewError)) _error = null;
+            _previewError = null;
         }
         catch (Exception ex)
         {
-            if (id == _selectedId) _error = UserFacingError.Describe(ex, Logger, "previewing an email template", "Couldn't preview the template. Try again.");   // BUG-720
+            if (id == _selectedId) _error = _previewError = UserFacingError.Describe(ex, Logger, "previewing an email template", "Couldn't preview the template. Try again.");   // BUG-720
         }
     }
 
