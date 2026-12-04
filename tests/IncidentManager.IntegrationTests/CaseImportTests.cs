@@ -841,6 +841,45 @@ public sealed class CaseImportTests : IDisposable
     }
 
     [Fact]
+    public async Task An_import_never_lowers_an_unmarked_indicator_below_the_default_marking()
+    {
+        // An indicator with no marking of its own goes out at the organization default (AMBER), so a CLEAR import
+        // of the same indicator must not drop it to CLEAR; a marking above the default still raises it.
+        Guid caseId;
+        await using (var db = NewContext())
+        {
+            var cases = NewCaseService(db);
+            caseId = (await cases.CreateAsync(new CreateCaseRequest
+            {
+                DescriptiveName = "Osint", Title = "OSINT overlap",
+                Classification = Classification.Incident, Severity = Severity.Medium, Origin = CaseOrigin.InternalDetection
+            })).Id;
+            await cases.AddEntityAsync(caseId, EntityType.IpAddress, "203.0.113.9", null, EntityDisposition.Malicious, null, null);
+            await cases.AddEntityAsync(caseId, EntityType.IpAddress, "203.0.113.10", null, EntityDisposition.Malicious, null, null);
+        }
+
+        var doc = new CaseImportDocument
+        {
+            Format = CaseImportJson.FormatTag,
+            Entities = new()
+            {
+                new() { Value = "203.0.113.9", Tlp = "CLEAR" },
+                new() { Value = "203.0.113.10", Tlp = "TLP:RED" },
+            }
+        };
+        await using (var db = NewContext())
+        {
+            var svc = NewImportService(db);
+            await svc.ApplyAsync(await svc.BuildPreviewAsync(doc, intoCaseId: caseId));
+        }
+
+        await using var verify = NewContext();
+        var tlp = await verify.Set<CaseEntity>().Where(e => e.CaseId == caseId).ToDictionaryAsync(e => e.Value, e => e.Tlp);
+        tlp["203.0.113.9"].Should().BeNull("an unmarked indicator is AMBER by default, and an import never lowers a marking");
+        tlp["203.0.113.10"].Should().Be(TlpLevel.Red);
+    }
+
+    [Fact]
     public async Task Apply_into_an_existing_case_adds_items_to_it()
     {
         Guid caseId;
