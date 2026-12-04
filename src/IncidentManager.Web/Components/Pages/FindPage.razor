@@ -16,7 +16,7 @@
 
 <PageTitle>@(string.IsNullOrWhiteSpace(Q) ? "Find" : $"Find: {Q}")</PageTitle>
 
-<PageHeader Title="Find" Subtitle="Entities, cases, the record, tasks and evidence, across the cases you can see." />
+<PageHeader Title="Find" Guide="find" Subtitle="Entities, cases, the record, tasks and evidence, across the cases you can see." />
 
 <form class="im-find-bar" role="search" @onsubmit="Submit" @onsubmit:preventDefault>
     <span class="bi bi-search" aria-hidden="true"></span>
@@ -63,6 +63,18 @@
         {
             <p class="text-muted">Type what you're looking for. Find says how it read it, then lists what matched by kind.</p>
             @Examples()
+        }
+        else if (HiddenHits is int hiddenHits and > 0 && Kinds.All(k => !Shows(k) || _result!.Counts.GetValueOrDefault(k) == 0))
+        {
+            @* BUG-724: every kind with a hit unticked under Show: say what's hidden, rather than an empty column. *@
+            <div class="empty-state">
+                <span class="bi bi-funnel empty-state-icon" aria-hidden="true"></span>
+                <div class="empty-state-title">Nothing shown under these Show boxes</div>
+                <div class="empty-state-msg">@IncidentManager.Application.Common.Plural.Of(hiddenHits, "result") @(hiddenHits == 1 ? "is" : "are") hidden by them.</div>
+                <div class="empty-state-actions">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ShowEveryKind">Show every kind</button>
+                </div>
+            </div>
         }
         else
         {
@@ -285,6 +297,9 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+    // BUG-723: the kinds unticked under Show, kept in the address (hide=tasks,evidence) so Back from a hit, a reload or a
+    // copied link shows the same kinds. Every other filter is already in q, as the grammar spells it.
+    [SupplyParameterFromQuery(Name = "hide")] public string? HideRaw { get; set; }
 
     private static readonly FindKind[] Kinds =
         [FindKind.Entities, FindKind.Cases, FindKind.Entries, FindKind.Tasks, FindKind.Evidence, FindKind.Notes];
@@ -293,7 +308,7 @@
     private string _draft = "";
     private bool _loading;
     private string? _ranFor;
-    private readonly HashSet<FindKind> _hidden = [];
+    private HashSet<FindKind> _hidden = [];
 
     // BUG-278: a query superseded before it finishes is cancelled, and its answer dropped if it lands anyway, so a slow
     // earlier search never overwrites a later one; and a failed query is said, not thrown (which ended the circuit).
@@ -303,6 +318,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        _hidden = PageAddress.ReadHiddenKinds(HideRaw);   // BUG-723
         if (_ranFor == Q && (_result is not null || _failed is not null)) return;
         await Run();
     }
@@ -353,11 +369,32 @@
         else Go(_draft);
     }
 
-    private void Go(string query) =>
-        Nav.NavigateTo(string.IsNullOrWhiteSpace(query) ? "find" : $"find?q={Uri.EscapeDataString(query.Trim())}");
+    // BUG-723: a new query keeps the kinds hidden under Show, as the boxes beside it still say.
+    private void Go(string query)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(query)) parts.Add($"q={Uri.EscapeDataString(query.Trim())}");
+        if (PageAddress.HiddenKinds(_hidden) is { } hide) parts.Add($"hide={Uri.EscapeDataString(hide)}");
+        Nav.NavigateTo(parts.Count == 0 ? "find" : "find?" + string.Join('&', parts));
+    }
 
-    private void Toggle(FindKind k) { if (!_hidden.Remove(k)) _hidden.Add(k); }
+    // BUG-723: a Show box is written to the address in place, so it's there for Back and a reload.
+    private void Toggle(FindKind k)
+    {
+        if (!_hidden.Remove(k)) _hidden.Add(k);
+        PageAddress.Remember(Nav, new Dictionary<string, object?> { ["hide"] = PageAddress.HiddenKinds(_hidden) });
+    }
+
+    private void ShowEveryKind()
+    {
+        _hidden.Clear();
+        PageAddress.Remember(Nav, new Dictionary<string, object?> { ["hide"] = null });
+    }
+
     private bool Shows(FindKind k) => !_hidden.Contains(k);
+
+    // BUG-724: the hits in the kinds unticked under Show.
+    private int? HiddenHits => _result is { } r ? _hidden.Sum(k => r.Counts.GetValueOrDefault(k)) : null;
 
     // CAP-36: the teams for the Team filter (read once).
     private List<IncidentManager.Application.Admin.TeamView> _teams = [];

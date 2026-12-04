@@ -1,0 +1,90 @@
+/* CAP-44: a guide step's card and the ring round its control. guide.js sets their place (fixed, in the window) and adds
+   is-placed once it has; until then they aren't seen, so a step never flashes in the corner. Theme tokens only. */
+.im-guide-card {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: var(--im-z-guide);
+    width: min(22rem, calc(100vw - 1rem));
+    padding: var(--im-space-3) var(--im-space-4);
+    background: var(--im-surface);
+    color: var(--im-text);
+    border: 1px solid var(--im-border-strong);
+    border-radius: var(--im-radius-lg);
+    box-shadow: var(--im-shadow);
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity var(--im-move-base) var(--im-ease-out);
+}
+
+.im-guide-card.is-placed {
+    visibility: visible;
+    opacity: 1;
+}
+
+.im-guide-card:focus-visible {
+    outline: 2px solid var(--im-accent-strong);
+    outline-offset: 2px;
+}
+
+.im-guide-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--im-space-2);
+    margin-bottom: var(--im-space-1);
+}
+
+.im-guide-title {
+    margin: 0;
+    font-size: var(--im-text-base);
+    font-weight: 600;
+}
+
+.im-guide-count {
+    font-size: var(--im-text-xs);
+    color: var(--im-text-muted);
+    white-space: nowrap;
+}
+
+.im-guide-text {
+    margin: 0 0 var(--im-space-3);
+    font-size: var(--im-text-table);
+}
+
+.im-guide-acts {
+    display: flex;
+    align-items: center;
+    gap: var(--im-space-2);
+}
+
+/* The ring: over the page, never taking a click from the control it rings. A short pulse as a step opens, then steady; under reduced motion
+   (--im-motion) the card simply appears and the ring is steady from the start. */
+.im-guide-ring {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    z-index: var(--im-z-guide-ring);
+    pointer-events: none;
+    border: 2px solid var(--im-accent-strong);
+    border-radius: var(--im-radius);
+    box-shadow: 0 0 0 4px var(--im-focus);
+    visibility: hidden;
+}
+
+.im-guide-ring.is-placed {
+    visibility: visible;
+    animation: im-guide-pulse var(--im-move-linger) var(--im-ease-out) 2;
+}
+
+@keyframes im-guide-pulse {
+    0% { box-shadow: 0 0 0 0 var(--im-focus); }
+    70% { box-shadow: 0 0 0 10px transparent; }
+    100% { box-shadow: 0 0 0 4px var(--im-focus); }
+}
+
+@media print {
+    .im-guide-card, .im-guide-ring { display: none; }
+}

@@ -77,7 +77,21 @@
         </div>
     </div>
 
-    @if (_register.Rows.Count == 0)
+    @if (_register.Rows.Count == 0 && _register.Hidden > 0)
+    {
+        @* BUG-725: the search or the team narrowed the register to nothing: say how many they hide, and offer to clear them. *@
+        <div class="empty-state">
+            <div class="empty-state-icon"><span class="bi bi-funnel" aria-hidden="true"></span></div>
+            <div class="empty-state-title">Nothing matches these filters</div>
+            <div class="empty-state-msg">
+                @IncidentManager.Application.Common.Plural.Of(_register.Hidden, ScopeNoun(_register.Hidden)) @(_register.Hidden == 1 ? "is" : "are") hidden by them.
+            </div>
+            <div class="empty-state-actions">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">Clear the filters</button>
+            </div>
+        </div>
+    }
+    else if (_register.Rows.Count == 0)
     {
         <div class="empty-state">
             <div class="empty-state-icon"><span class="bi bi-arrow-up-right-circle" aria-hidden="true"></span></div>
@@ -152,11 +166,43 @@
 
     protected override async Task OnInitializedAsync() => _teams = await TeamsSvc.ListAsync();
 
+    // BUG-724: Show and Include exercise cases are kept in the address with the team, so Back from a case, a reload or a
+    // copied link shows the register as it was left. (The search stays out, as above.)
+    [SupplyParameterFromQuery(Name = "show")] public string? ScopeRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "exercises")] public string? ExercisesRaw { get; set; }
+    private (string?, string?) _loadedView;
+
     protected override async Task OnParametersSetAsync()
     {
-        if (_loadedOnce && _loadedTeam == TeamRaw) return;
-        (_loadedOnce, _loadedTeam) = (true, TeamRaw);
+        if (_loadedOnce && _loadedTeam == TeamRaw && _loadedView == (ScopeRaw, ExercisesRaw)) return;
+        (_loadedOnce, _loadedTeam, _loadedView) = (true, TeamRaw, (ScopeRaw, ExercisesRaw));
+        _scope = EnumNames.TryParse<RegisterScope>(ScopeRaw, out var s, ignoreCase: true) ? s : RegisterScope.Open;
+        _includeExercises = QueryValue.Flag(ExercisesRaw);
         await Load();
+    }
+
+    // BUG-724: written in place; false when the address already said so (the caller loads itself).
+    private bool Remember() => PageAddress.Remember(Nav, new Dictionary<string, object?>
+    {
+        ["show"] = _scope == RegisterScope.Open ? null : _scope.ToString(),
+        ["exercises"] = _includeExercises ? "1" : null,
+    }) is not null;
+
+    private string ScopeNoun(int n) => _scope switch
+    {
+        RegisterScope.Open => "open action",
+        RegisterScope.PastTarget => n == 1 ? "action past its target date" : "actions past their target date",
+        RegisterScope.Closed => "closed action",
+        _ => "action",
+    };
+
+    // BUG-725: the search and the team cleared; Show stays, as a tab would.
+    private async Task ClearFilters()
+    {
+        _search = "";
+        _searchDebounce?.Cancel();
+        if (!string.IsNullOrWhiteSpace(TeamRaw)) Nav.NavigateTo(Nav.GetUriWithQueryParameter("team", (string?)null));
+        else await Load();
     }
 
     private void PickTeam(ChangeEventArgs e) =>
@@ -192,13 +238,13 @@
     private async Task OnScopeChanged(ChangeEventArgs e)
     {
         _scope = EnumNames.TryParse<RegisterScope>(e.Value?.ToString(), out var s) ? s : RegisterScope.Open;
-        await Load();
+        if (!Remember()) await Load();
     }
 
     private async Task OnExercisesChanged(ChangeEventArgs e)
     {
         _includeExercises = e.Value is true;
-        await Load();
+        if (!Remember()) await Load();
     }
 
     // Debounced so typing doesn't re-query on every keystroke.

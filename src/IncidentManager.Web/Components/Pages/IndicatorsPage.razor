@@ -11,6 +11,7 @@
 @inject TimeDisplay TimeDisp
 @inject IncidentManager.Application.Abstractions.ICurrentUser CurrentUser
 @inject IncidentManager.Web.Services.ExportSearchRefs SearchRefs
+@inject NavigationManager Nav
 @implements IDisposable
 
 <PageTitle>Indicators</PageTitle>
@@ -74,9 +75,9 @@
             <span class="seg" role="radiogroup" aria-label="Indicator display"
                   title="Defanged shows addresses and URLs as hxxp://evil[.]com, safe to copy out">
                 <button type="button" class="seg-opt @(!_defang ? "on" : "")" role="radio" aria-checked="@Ui.Aria(!_defang)"
-                        @onclick="() => _defang = false">Live</button>
+                        @onclick="() => ShowDefanged(false)">Live</button>
                 <button type="button" class="seg-opt @(_defang ? "on" : "")" role="radio" aria-checked="@Ui.Aria(_defang)"
-                        @onclick="() => _defang = true">Defanged</button>
+                        @onclick="() => ShowDefanged(true)">Defanged</button>
             </span>
             @* CAP-27: every indicator these filters match (not only this page), whatever the verdict, with its cases. *@
             <a class="btn btn-sm btn-outline-secondary text-nowrap" href="@_exportHref" download
@@ -108,7 +109,21 @@
         </div>
     }
 
-    @if (_library.Rows.Count == 0)
+    @if (_library.Rows.Count == 0 && !_library.HasPrevious && Narrowed && _library.Summary.Indicators is int hidden and > 0)
+    {
+        @* BUG-725: the search or a filter narrowed the library to nothing: say how many it hides, and offer to clear it. *@
+        <div class="empty-state">
+            <div class="empty-state-icon"><span class="bi bi-funnel" aria-hidden="true"></span></div>
+            <div class="empty-state-title">Nothing matches these filters</div>
+            <div class="empty-state-msg">
+                @IncidentManager.Application.Common.Plural.Of(hidden, "indicator")@(_typeKey == "ioc" ? "" : " of this type") @(hidden == 1 ? "is" : "are") hidden by them.
+            </div>
+            <div class="empty-state-actions">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">Clear the filters</button>
+            </div>
+        </div>
+    }
+    else if (_library.Rows.Count == 0)
     {
         <div class="empty-state">
             <div class="empty-state-icon"><span class="bi bi-crosshair" aria-hidden="true"></span></div>
@@ -217,47 +232,102 @@
     private CancellationTokenSource? _searchDebounce;
 
     private bool Filtered => _search.Length > 0 || _typeKey != "ioc" || _disposition is not null || _sharedOnly;
+    // BUG-725: what narrows the type's indicators (the summary counts every one of the type, whatever these say).
+    private bool Narrowed => _search.Length > 0 || _disposition is not null || _sharedOnly;
 
     /// <summary>WF-91: "Across cases" from Find for an entity on an exercise opens with exercises included.</summary>
     [SupplyParameterFromQuery(Name = "exercises")] public string? ExercisesRaw { get; set; }
 
+    // BUG-724: the type, the worst verdict, Seen in 2+ cases, exercises and Live or Defanged are kept in the address, so
+    // Back from a case, a reload or a copied link shows the list as it was left. The search stays out (C7: an indicator
+    // value never rides in a URL), and so does the page, which is placed by an indicator's value (CAP-27's keyset).
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "verdict")] public string? VerdictRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "shared")] public string? SharedRaw { get; set; }
+    [SupplyParameterFromQuery(Name = "show")] public string? ShowRaw { get; set; }
+
     // BUG-343: the query as last applied. A pivot to this page while it is open (the palette, a case's IOC link) only
-    // sets parameters, so it is read here rather than once on first load; the page's own filter edits leave it alone.
+    // sets parameters, so it is read here rather than once on first load. BUG-724: the page's own filter edits write the
+    // address too; those are told from a link by the address written (_written), and keep the search and what's open.
     private bool _queryRead;
-    private string? _lastEntityRaw, _lastExercisesRaw;
+    private (string?, string?, string?, string?, string?) _lastAddress;
+    private string? _written;
+    private string? _pivotValue;   // the value an ?entity= pivot searched for, while the search is still that
     private int _loadSeq;   // the newest load wins: a pivot can overtake a filter change still loading
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_queryRead && EntityIdRaw == _lastEntityRaw && ExercisesRaw == _lastExercisesRaw) return;
-        var pivot = _queryRead;
+        _defang = ShowRaw is "defanged";   // how it's shown: no reload
+        var address = (EntityIdRaw, ExercisesRaw, TypeRaw, VerdictRaw, SharedRaw);
+        if (_queryRead && address == _lastAddress) return;
+        var pivot = _queryRead && !string.Equals(Nav.Uri, _written, StringComparison.Ordinal);
         _queryRead = true;
-        _lastEntityRaw = EntityIdRaw;
-        _lastExercisesRaw = ExercisesRaw;
+        _lastAddress = address;
         if (pivot)
         {
-            // A new pivot starts from the default filters, as a first load does, and drops the old rows' expansion.
+            // A new pivot starts from the filters it names, as a first load does, and drops the old rows' expansion.
             if (_searchDebounce is not null) await _searchDebounce.CancelAsync();
             _search = "";
-            _typeKey = "ioc";
-            _disposition = null;
-            _sharedOnly = false;
+            _pivotValue = null;
             _expanded.Clear();
             _allCases.Clear();
         }
         _includeExercises = QueryValue.Flag(ExercisesRaw);
-        var (raw, rawEx) = (EntityIdRaw, ExercisesRaw);
-        if (EntityId is { } id && await Indicators.ResolveEntityAsync(id) is { } hit)
+        _typeKey = TypeKey(TypeRaw) ?? "ioc";
+        _disposition = EnumNames.OrNull<EntityDisposition>(VerdictRaw);   // BUG-592: a name only
+        _sharedOnly = QueryValue.Flag(SharedRaw);
+        // The pivot's entity is read when it arrives (a link, a reload), not again for the page's own filter edits.
+        var resolve = EntityId is not null && (pivot || _pivotValue is null && _search.Length == 0);
+        if (resolve && await Indicators.ResolveEntityAsync(EntityId!.Value) is { } hit)
         {
-            if (raw != _lastEntityRaw || rawEx != _lastExercisesRaw) return;   // a newer pivot took over
-            _search = hit.Value;
-            _typeKey = hit.Type.ToString();
+            if (address != _lastAddress) return;   // a newer pivot took over
+            _search = _pivotValue = hit.Value;
+            if (TypeKey(TypeRaw) is null) _typeKey = hit.Type.ToString();
         }
         _at = IndicatorPageAt.First;
         await Load();
-        if (raw != _lastEntityRaw || rawEx != _lastExercisesRaw) return;
+        if (address != _lastAddress) return;
         // A pivot lands on one indicator: open its case list straight away.
-        if (EntityId is not null && _library is { Rows.Count: 1 }) _expanded.Add(RowKey(_library.Rows[0]));
+        if (resolve && _library is { Rows.Count: 1 }) _expanded.Add(RowKey(_library.Rows[0]));
+    }
+
+    // A type the picker offers ("ioc", "all" or an entity type's name), else null.
+    private static string? TypeKey(string? raw) =>
+        raw is "ioc" or "all" ? raw : EnumNames.OrNull<EntityType>(raw)?.ToString();
+
+    // BUG-724: the filters as shown, written to the address in place. The pivot's entity stays while the search is still
+    // its value, so a reload searches for it again. False when the address already said so: the caller loads itself.
+    private bool Remember()
+    {
+        var keepEntity = _pivotValue is not null && _search == _pivotValue;
+        if (!keepEntity) _pivotValue = null;
+        var written = PageAddress.Remember(Nav, new Dictionary<string, object?>
+        {
+            ["entity"] = keepEntity ? EntityIdRaw : null,
+            ["type"] = _typeKey == "ioc" ? null : _typeKey,
+            ["verdict"] = _disposition?.ToString(),
+            ["shared"] = _sharedOnly ? "true" : null,
+            ["exercises"] = _includeExercises ? "1" : null,
+            ["show"] = _defang ? "defanged" : null,
+        });
+        if (written is null) return false;
+        _written = written;
+        return true;
+    }
+
+    private void ShowDefanged(bool on)
+    {
+        _defang = on;
+        Remember();
+    }
+
+    private async Task ClearFilters()
+    {
+        if (_searchDebounce is not null) await _searchDebounce.CancelAsync();
+        _search = "";
+        _disposition = null;
+        _sharedOnly = false;
+        if (!Remember()) await Reload();
     }
 
     // CAP-27: the page by where it starts or ends in the library (keyset), as the Integrity page's audit trail is paged. A
@@ -314,17 +384,22 @@
         return Load(ct);
     }
 
-    private async Task OnTypeChanged(ChangeEventArgs e) { _typeKey = e.Value?.ToString() ?? "ioc"; await Reload(); }
+    // BUG-724: a filter is written to the address, and the list loads as the address arrives (OnParametersSetAsync).
+    private async Task OnTypeChanged(ChangeEventArgs e)
+    {
+        _typeKey = TypeKey(e.Value?.ToString()) ?? "ioc";
+        if (!Remember()) await Reload();
+    }
 
     private async Task OnVerdictChanged(ChangeEventArgs e)
     {
         _disposition = EnumNames.OrNull<EntityDisposition>(e.Value?.ToString());
-        await Reload();
+        if (!Remember()) await Reload();
     }
 
-    private async Task OnSharedChanged(ChangeEventArgs e) { _sharedOnly = e.Value is true; await Reload(); }
+    private async Task OnSharedChanged(ChangeEventArgs e) { _sharedOnly = e.Value is true; if (!Remember()) await Reload(); }
 
-    private async Task OnExercisesChanged(ChangeEventArgs e) { _includeExercises = e.Value is true; await Reload(); }
+    private async Task OnExercisesChanged(ChangeEventArgs e) { _includeExercises = e.Value is true; if (!Remember()) await Reload(); }
 
     // Debounced so typing doesn't re-query on every keystroke.
     private async Task OnSearch(string? value)
@@ -338,6 +413,8 @@
         try
         {
             await Task.Delay(250, token);
+            // BUG-724: a search other than the pivot's value drops the pivot's entity from the address, which loads.
+            if (_pivotValue is not null && _search != _pivotValue && Remember()) return;
             await Reload(token);
         }
         catch (OperationCanceledException) { }
