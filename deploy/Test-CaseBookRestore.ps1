@@ -196,10 +196,21 @@ try {
     # Key folders kept outside the keys folder are in the set under their own names (Get-CaseBookBackupFolders).
     $retiredSeals = if ($BackupSet -and (Test-Path (Join-Path $BackupSet 'files\retired-seal-keys'))) { Join-Path $BackupSet 'files\retired-seal-keys' } else { Join-Path $keys 'retired' }
     $retiredChain = if ($BackupSet -and (Test-Path (Join-Path $BackupSet 'files\chain-retired'))) { Join-Path $BackupSet 'files\chain-retired' } else { Join-Path $keys 'chain-retired' }
+    # Key files kept outside it are in the set as files\chain-key\<name> and files\evidence-key\<name>.
+    $chainKey = Join-Path $keys 'chain-key.json'
+    if ($BackupSet -and (Test-Path (Join-Path $BackupSet 'files\chain-key'))) {
+        $found = @(Get-ChildItem -LiteralPath (Join-Path $BackupSet 'files\chain-key') -File -Force)
+        if ($found.Count) { $chainKey = $found[0].FullName }
+    }
+    $envelope = Join-Path $keys 'evidence-key.json'
+    if ($BackupSet -and (Test-Path (Join-Path $BackupSet 'files\evidence-key'))) {
+        $found = @(Get-ChildItem -LiteralPath (Join-Path $BackupSet 'files\evidence-key') -File -Force)
+        if ($found.Count) { $envelope = $found[0].FullName }
+    }
     Set-Path $settings 'Integrity:RetiredPublicKeysPath' $retiredSeals
-    Set-Path $settings 'Integrity:ChainKey:WrappedKeyPath' (Join-Path $keys 'chain-key.json')
+    Set-Path $settings 'Integrity:ChainKey:WrappedKeyPath' $chainKey
     Set-Path $settings 'Integrity:ChainKey:RetiredWrappedKeysPath' $retiredChain
-    Set-Path $settings 'Storage:Encryption:EnvelopePath' (Join-Path $keys 'evidence-key.json')
+    Set-Path $settings 'Storage:Encryption:EnvelopePath' $envelope
     $settings | ConvertTo-Json -Depth 32 | Set-Content -Path (Join-Path $scratch 'appsettings.Production.json') -Encoding UTF8
 
     # Whether the installed build would run on the restored database: IncidentManager.Web.dll --verify-database opens it,
