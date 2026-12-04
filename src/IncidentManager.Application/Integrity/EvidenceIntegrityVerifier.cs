@@ -85,14 +85,15 @@ public sealed class EvidenceIntegrityVerifier
     {
         // Read the metadata once, then release the DbContext before the (potentially slow) file IO — the
         // re-hash pass must not hold a database connection open while it streams bytes off disk. A left
-        // join so an orphaned evidence row (no parent case) is still verified.
+        // join so an orphaned evidence row (no parent case) is still verified. Unfiltered: a removed case's files stay
+        // stored until it is purged, so they are still checked (and a drift found earlier on one isn't forgotten).
         List<Row> rows;
         using (var db = _factory.CreateDbContext())
         {
             rows = await (
-                from e in db.Evidence.AsNoTracking()
+                from e in db.Evidence.AsNoTracking().IgnoreQueryFilters()
                 where e.PurgedAtUtc == null   // its bytes were deleted on purpose
-                join c in db.Cases.AsNoTracking() on e.CaseId equals c.Id into cj
+                join c in db.Cases.AsNoTracking().IgnoreQueryFilters() on e.CaseId equals c.Id into cj
                 from c in cj.DefaultIfEmpty()
                 select new Row(e.Id, e.CaseId, c != null ? c.CaseNumber : null, e.OriginalFileName,
                     e.Sha256, e.StoragePath, e.StoredEncrypted)).ToListAsync(ct);

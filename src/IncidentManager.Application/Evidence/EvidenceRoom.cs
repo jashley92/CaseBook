@@ -64,8 +64,8 @@ public static class EvidenceRoom
     public static async Task<EvidenceStorageUse> UseAsync(IAppDbContext db, IEvidenceStore store, EvidenceStorageOptions o,
         bool withVolume = false, CancellationToken ct = default)
     {
-        // A purged file's bytes are gone, so they don't count.
-        var used = await db.Evidence.AsNoTracking().Where(e => e.PurgedAtUtc == null).SumAsync(e => (long?)e.SizeBytes, ct) ?? 0;
+        // A purged file's bytes are gone, so they don't count; a removed (not yet purged) case's files are still stored, so they do.
+        var used = await db.Evidence.AsNoTracking().IgnoreQueryFilters().Where(e => e.PurgedAtUtc == null).SumAsync(e => (long?)e.SizeBytes, ct) ?? 0;
         return new EvidenceStorageUse(used, o.QuotaBytes, await store.FreeBytesAsync(ct), o.ReserveBytes,
             withVolume ? await store.TotalBytesAsync(ct) : null);
     }
