@@ -607,7 +607,9 @@
                     break;
                 }
                 case "severity":
-                    await Cases.ChangeSeverityAsync(id, D.NewSeverity, D.SeverityReason, t.EffectiveUtc(TimeDisp.Zone));
+                    // The severity this sheet shows the change against: a colleague's change since is refused, not undone.
+                    await Cases.ChangeSeverityAsync(id, D.NewSeverity, D.SeverityReason, t.EffectiveUtc(TimeDisp.Zone),
+                        expectedSeverity: Case.Severity);
                     if (!Reopened) D.SeverityReason = null;
                     done = $"Severity changed to {SevLabels.For(D.NewSeverity)}";
                     break;
