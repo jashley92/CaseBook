@@ -3944,9 +3944,12 @@ public sealed class CaseService
     /// dialog collects when the case has no owner yet, so a playbook doesn't silently create a wall of
     /// unassigned tasks (U-45). Any still-empty owner is left Unassigned. Due dates are computed from now plus
     /// the step's hour offset so a mid-case apply isn't instantly overdue. Returns the number seeded.
+    /// <paramref name="onlyIfMissing"/> (CAP-11's offer): a step whose title is already a task on the case as it
+    /// stands now is skipped, as <see cref="PlaybookOffer.MissingSteps"/> reads it, so two analysts applying the
+    /// same offer from their own open cards don't add every task twice.
     /// </summary>
     public async Task<int> ApplyTemplateAsync(Guid caseId, Guid templateId, IReadOnlyCollection<Guid>? stepIds = null,
-        string? defaultOwner = null, CancellationToken ct = default)
+        string? defaultOwner = null, bool onlyIfMissing = false, CancellationToken ct = default)
     {
         Require();
         using var db = _factory.CreateDbContext();
@@ -3968,6 +3971,12 @@ public sealed class CaseService
         {
             var wanted = stepIds.ToHashSet();
             steps = steps.Where(s => wanted.Contains(s.Id));
+        }
+        // CAP-11: the offer's ticks were read from the page's copy of the case; one a colleague added since is dropped here.
+        if (onlyIfMissing)
+        {
+            var have = new HashSet<string>(c.ActionItems.Select(t => (t.Title ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+            steps = steps.Where(s => have.Add(s.Title.Trim())).ToList();
         }
 
         // The fallback owner for steps with no hint: the case owner if one exists, else the default the Apply
