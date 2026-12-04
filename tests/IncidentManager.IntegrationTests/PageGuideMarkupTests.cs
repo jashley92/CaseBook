@@ -79,7 +79,8 @@ public sealed partial class PageGuideMarkupTests
             .And.Contain("new ResizeObserver(soon)").And.Contain("new MutationObserver(", "the ring follows its control");
         js.Should().Contain("prefers-reduced-motion: reduce");
         File.ReadAllText(Path.Combine(WebRoot(), "Components", "Shared", "ShowMeAround.razor.css"))
-            .Should().Contain("@media (prefers-reduced-motion: reduce)");
+            .Should().Contain("var(--im-move-", "the card's fade and the ring's pulse stop with the one reduced-motion switch")
+            .And.NotContain("prefers-reduced-motion");
         File.ReadAllText(Path.Combine(WebRoot(), "Components", "App.razor")).Should().MatchRegex(@"js/guide\.js\?v=\d");
     }
 

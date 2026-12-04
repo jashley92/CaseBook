@@ -63,7 +63,7 @@ public static class PageGuides
             new("#pr-quarter", "Choose the quarter. Each figure is shown beside the quarter before it."),
             new("[data-guide=\"pr-exercises\"]", "Exercise cases are left out unless you include them here."),
             new("[data-guide=\"pr-export\"]", "Export the quarter as CSV, or print it or save it as a PDF."),
-            new(".pr-report", "The report: case volumes, response times, SLA attainment, regulatory reporting and follow-through."),
+            new("[data-guide=\"pr-report\"]", "The report: case volumes, response times, SLA attainment, regulatory reporting and follow-through."),
         ]),
     ];
 
