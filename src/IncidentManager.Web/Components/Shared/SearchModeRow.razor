@@ -40,7 +40,8 @@
         }
         <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
             <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_busy.Busy)" @onclick="Check"
-                    aria-label="Check how search works on this database again">
+                    aria-label="Check again: how search works on this database">
+
                 Check again
             </button>
             @if (_status?.CanCreate == true)

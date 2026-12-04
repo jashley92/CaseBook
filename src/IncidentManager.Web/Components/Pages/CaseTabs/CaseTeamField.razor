@@ -35,7 +35,8 @@
         @if (Current is { IsActive: false }) { <span class="im-badge im-b-neutral ms-1" title="Retired: not offered for other cases">Retired</span> }
         @if (CanEdit && Teams.Count > 0)
         {
-            <button type="button" class="btn btn-sm btn-link py-0" @onclick="Begin" aria-label="Change the owning team">Change</button>
+            <button type="button" class="btn btn-sm btn-link py-0" @onclick="Begin" aria-label="Change: the owning team">Change</button>
+
         }
     }
 </dd>

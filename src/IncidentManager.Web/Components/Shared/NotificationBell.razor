@@ -1,5 +1,5 @@
 @using IncidentManager.Application.Activity
-@implements IDisposable
+@implements IAsyncDisposable
 @inject ActivityFeedService Feed
 @inject IncidentManager.Application.Abstractions.ICaseChangeNotifier Notifier
 @inject IncidentManager.Application.Abstractions.ICurrentUser CurrentUser
@@ -8,8 +8,8 @@
 @inject TimeDisplay TimeDisp
 @inject IncidentManager.Web.Services.CommandPaletteController Palette
 
-<div class="notif">
-    <button type="button" class="notif-btn" @onclick="Toggle"
+<div class="notif" @ref="_holder">
+    <button type="button" class="notif-btn" @ref="_button" @onclick="Toggle"
             title="Recent activity" aria-label="@($"Recent activity{(_unread > 0 ? $", {_unread} new" : "")}")">
         <span class="bi @(_unread > 0 ? "bi-bell-fill" : "bi-bell")" aria-hidden="true"></span>
         @if (_unread > 0)
@@ -94,9 +94,29 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
+    // BUG-726: the open panel closes on Escape anywhere, a click outside it or Tab out of it.
+    private ElementReference _holder, _button;
+    private Popout? _popout;
+
+    private Task Dismissed()
+    {
+        Close();
+        return InvokeAsync(StateHasChanged);
+    }
+
+    // Focus goes back to the bell when the panel closes (by Escape, the backdrop or a choice), not to the page.
+    private bool _shownOpen;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await (_popout ??= new Popout(JS, Dismissed)).FollowAsync(_open, _holder, _button);
+        if (_open != _shownOpen)
+        {
+            _shownOpen = _open;
+            await JS.StopAsync(_open ? "imModal.opened" : "imModal.closed", "bell");
+        }
         if (!firstRender) return;
+
 
         _seenIso = await JS.InvokeAsync<string?>("imActivity.getSeen");
         if (string.IsNullOrEmpty(_seenIso))
@@ -184,11 +204,12 @@
 
     private bool _disposed;   // BUG-566
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _disposed = true;
         _sub?.Dispose();
         _debounce?.Dispose();
         Palette.DismissRequested -= OnDismiss;
+        if (_popout is not null) await _popout.DisposeAsync();
     }
 }

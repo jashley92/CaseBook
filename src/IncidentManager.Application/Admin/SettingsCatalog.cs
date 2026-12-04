@@ -224,6 +224,16 @@ public static class SettingsCatalog
             "Full-Text Search (and on SQLite) search is always anywhere in the text. Indicators, case numbers and evidence " +
             "file names always are.", "Auto",
             Options: [new("Auto", "By word where indexed (fast)"), new("Substring", "Anywhere in the text (reads every row)")]),
+        // CAP-45: when slow work is logged. Read by the command interceptor, the request middleware and the circuit handler
+        // through IOptionsMonitor<PerformanceOptions>, per timing, so a save applies at once.
+        new SettingDefinition("Diagnostics:SlowSqlMs", "Slow database command (ms)", "Performance", SettingKind.Int,
+            "A database command that takes longer is logged as a Warning (event id 5902) with its text, never the values it " +
+            "was sent, and listed under How fast it's been on Diagnostics. 0 turns the warning off; every command is still timed. " +
+            "Default 1,000.", "1000", Max: 600_000),
+        new SettingDefinition("Diagnostics:SlowPageMs", "Slow page (ms)", "Performance", SettingKind.Int,
+            "A request, or a click or keystroke an open page handles, that takes longer is logged as a Warning (event id 5903 " +
+            "for a request, 5904 for a page event) with its route or page and no ids or search words, and listed on Diagnostics. " +
+            "0 turns the warning off; everything is still timed. Default 2,000.", "2000", Max: 600_000),
         // CAP-10: read by the retention review (Administration › Retention) and its nightly count. Never purges.
         new SettingDefinition("Retention:CaseYears", "Case retention (years)", "Retention", SettingKind.Int,
             "How long after closing a case is listed under Administration › Retention, for an administrator to archive. " +

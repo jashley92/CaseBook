@@ -55,7 +55,7 @@
 .nc-rule { font-size: var(--im-text-sm); color: var(--im-text); }
 
 /* ── Cards + drill-in affordances ─────────────────────────────────────────── */
-.dash-link { text-decoration: none; color: inherit; cursor: pointer; transition: border-color .12s ease, color .12s ease; }
+.dash-link { text-decoration: none; color: inherit; cursor: pointer; transition: border-color var(--im-dur-fast) var(--im-ease), color var(--im-dur-fast) var(--im-ease); }
 .legend a.dash-link:hover { color: var(--im-text); }
 .prow.dash-link:hover .pl { color: var(--accent); }
 .prow.dash-link:hover .track { box-shadow: 0 0 0 1px var(--im-border); }
@@ -68,7 +68,7 @@
 
 .k-label { color: var(--im-text-muted); font-size: var(--im-label-size); font-weight: var(--im-label-weight); text-transform: uppercase; letter-spacing: var(--im-label-tracking); }
 .k-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.k-value { font-size: var(--im-text-display); font-weight: 820; line-height: 1; letter-spacing: -.025em; transition: color .12s ease; }
+.k-value { font-size: var(--im-text-display); font-weight: 820; line-height: 1; letter-spacing: -.025em; transition: color var(--im-dur-fast) var(--im-ease); }
 .k-delta { font-size: var(--im-text-sm); font-weight: 700; }
 .k-delta.up { color: var(--im-danger); }
 .k-delta.down { color: var(--im-ok); }
@@ -114,7 +114,7 @@
 .ca-plot { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 6px; min-width: 560px; }
 .ca-col {
     font: inherit; color: inherit; background: transparent; border: 0; padding: 0; border-radius: var(--im-radius);
-    display: flex; flex-direction: column; align-items: center; cursor: pointer; transition: background .12s ease;
+    display: flex; flex-direction: column; align-items: center; cursor: pointer; transition: background var(--im-dur-fast) var(--im-ease);
 }
 .ca-col:hover, .ca-col:focus-visible, .ca-col.is-sel { background: var(--hover); }
 .ca-col:focus-visible { outline: 2px solid var(--im-focus); outline-offset: 1px; }
@@ -166,7 +166,7 @@
 .cmp-label { font-size: var(--im-text-sm); color: var(--im-text); }
 .cmp-val { font-weight: 750; font-variant-numeric: tabular-nums; }
 .cmp-track { height: 8px; background: var(--track); border-radius: 5px; overflow: hidden; }
-.cmp-fill { display: block; height: 100%; border-radius: 5px; transition: width .6s cubic-bezier(.2, .8, .2, 1); }
+.cmp-fill { display: block; height: 100%; border-radius: 5px; transition: width var(--im-move-fill) var(--im-ease-fill); }
 .cmp-fill.ok { background: var(--im-ok); }
 .cmp-fill.warn { background: var(--warn); }
 .cmp-fill.bad { background: var(--im-danger); }
@@ -193,7 +193,7 @@ a.sla-line:hover { filter: brightness(1.05); }
 /* Phase pipeline: severity within each phase, how long the longest-waiting case has been there. */
 .pipe { display: flex; flex-direction: column; gap: 10px; }
 .prow { display: grid; grid-template-columns: 104px minmax(0, 1fr) 22px; align-items: center; gap: 10px; }
-.pl { color: var(--im-text); font-size: var(--im-text-sm); transition: color .12s ease; }
+.pl { color: var(--im-text); font-size: var(--im-text-sm); transition: color var(--im-dur-fast) var(--im-ease); }
 .prow.off .pl, .prow.off .pc { color: var(--im-text-muted); }
 .pbar { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .track { height: 10px; background: var(--track); border-radius: 5px; overflow: hidden; display: flex; }
@@ -237,6 +237,8 @@ a.sla-line:hover { filter: brightness(1.05); }
 .po-dot.dan { background: var(--im-danger); }
 .po-dot.warn { background: var(--im-warn); }
 .po-dot.ok { background: var(--im-ok); }
+.po-dot.mut { background: var(--im-neutral); }   /* no signal: the plain dot, named so every tone has its rule */
+
 .po-note { color: var(--im-text-muted); font-size: var(--im-text-xs); margin-top: var(--im-space-3); line-height: 1.5; }
 .po-q .nc-clock + .nc-clock { margin-top: var(--im-space-2); }
 .po-legend { margin: var(--im-space-2) 0 var(--im-space-5); }

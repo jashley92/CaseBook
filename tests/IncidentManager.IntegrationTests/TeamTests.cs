@@ -383,6 +383,9 @@ public sealed class TeamTests
         (await Titles("SOC")).Should().Equal(["Patch the VPN"]);
         (await Titles("none")).Should().Equal(["Rotate keys"]);
         (await Titles(null)).Should().BeEquivalentTo(["Patch the VPN", "Rotate keys"]);
+        // BUG-725: what the team leaves out is counted with what the search does.
+        (await lessons.GetRegisterAsync(new(Team: await Teams(db).ScopeAsync("SOC")))).Hidden.Should().Be(1);
+        (await lessons.GetRegisterAsync(new(Search: "vpn", Team: await Teams(db).ScopeAsync("none")))).Hidden.Should().Be(2);
         (await lessons.ExportRegisterCsvAsync(new(Team: await Teams(db).ScopeAsync("SOC")))).Should().Contain("Patch the VPN").And.NotContain("Rotate keys");
         IncidentManager.Web.Components.Shared.ProgramNav.WithTeam("program/improvement-actions", "SOC").Should().Be("program/improvement-actions?team=SOC");
     }

@@ -67,7 +67,7 @@
     height: 100%;
     min-width: .3rem;
     border-radius: 999px;
-    transition: width .5s cubic-bezier(.2, .7, .2, 1);
+    transition: width var(--im-move-fill) var(--im-ease-fill);
 }
 
 .sm-fill.sm-ok { background: linear-gradient(90deg, var(--im-ok), color-mix(in srgb, var(--im-ok) 70%, white)); }
@@ -86,7 +86,7 @@
 
 .sm-seg {
     height: 100%;
-    transition: width .5s cubic-bezier(.2, .7, .2, 1);
+    transition: width var(--im-move-fill) var(--im-ease-fill);
 }
 
 /* A sliver of evidence on a large disk still shows. */
@@ -126,7 +126,3 @@
 .sm-note { font-size: var(--im-text-xs); color: var(--im-text-muted); }
 .sm-warn-text { color: var(--im-warn); }
 .sm-danger-text { color: var(--im-danger); }
-
-@media (prefers-reduced-motion: reduce) {
-    .sm-fill, .sm-seg { transition: none; }
-}

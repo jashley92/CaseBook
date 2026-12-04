@@ -2,9 +2,10 @@
 
 @* Visible, mouse-reachable entry point to the command palette (which is otherwise keyboard-only via
    Ctrl/⌘ K and "/"). It is a button, not an input: clicking opens the same palette, so there is one
-   search surface. Lives in the MainLayout top bar. *@
-<button type="button" class="palette-trigger" @onclick="Open"
-        aria-label="Find or run a command" aria-keyshortcuts="Control+K">
+   search surface. Lives in the MainLayout top bar. Its name is its visible words (WCAG 2.5.3: a speech user says
+   what they see), so it carries no aria-label. *@
+<button type="button" class="palette-trigger" @onclick="Open" aria-keyshortcuts="Control+K">
+
     <span class="bi bi-search palette-trigger-ic" aria-hidden="true"></span>
     <span class="palette-trigger-label">Find or run a command&hellip;</span>
     <span class="palette-trigger-kbd" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>

@@ -25,7 +25,8 @@
             <div class="card-body">
                 <div class="row g-2 align-items-end">
                     <div class="col-md-5">
-                        <label class="form-label small mb-0">File</label>
+                        <label class="form-label small mb-0" for="evidence-file-input">File</label>
+
                         @* FR-61: re-keyed after an upload, so the picker empties instead of still naming the file it sent. *@
                         <InputFile @key="_pickerKey" id="evidence-file-input" class="form-control form-control-sm" OnChange="OnFileSelected" disabled="@_busy" />
                     </div>
@@ -254,7 +255,7 @@
                         <td class="small text-muted im-ev-collected">
                             @if (ev.CollectedAtUtc is { } collectedAt) { @TimeDisp.Long(collectedAt) }
                             else if (ev.HasCollection) { <span>Time not recorded</span> }
-                            else { <span aria-label="Not recorded">—</span> }
+                            else { <span aria-hidden="true">—</span><span class="visually-hidden">Not recorded</span> }
                             @if (EvidenceCollection.Source(ev) is { } source) { <br /><span>@source</span> }
                         </td>
                         <td class="small text-muted">@TimeDisp.Long(ev.CreatedAtUtc)<br />@Users.DisplayFor(ev.CreatedBy)</td>

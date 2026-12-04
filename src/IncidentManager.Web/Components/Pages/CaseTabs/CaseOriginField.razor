@@ -79,7 +79,7 @@
         @if (CanEdit && CurrentUser.Has(Permission.ChangeClassification))
         {
             <button type="button" class="btn btn-sm btn-link py-0" @onclick="Begin"
-                    aria-label="Change the origin to @Label(Target)">Change to @Label(Target).ToLowerInvariant()</button>
+                    aria-label="@($"Change to {Label(Target).ToLowerInvariant()}: the case's origin")">Change to @Label(Target).ToLowerInvariant()</button>
         }
     }
 </dd>

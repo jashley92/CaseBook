@@ -163,6 +163,93 @@ jobs:
         if: always()
         run: dotnet list package --deprecated 2>&1 | tee deprecated.log || true
 
+  # Accessibility and layout in Chromium (tools/a11y/README.md): the app in Development on a fresh SQLite database (dev
+  # sign-in, the seeded demo cases), every page scanned by axe-core for WCAG 2.2 A and AA, and the layout guard (no class
+  # without a style, no page scrolling sideways at 1440, 1024, 700 or 390px, focus back on the button a dialog closed to).
+  # A WCAG violation that tools/a11y/axe-baseline.json doesn't allow fails the job.
+  a11y-layout:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the base, for the baseline check
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # tools/ci/check-axe-baseline.sh: an entry may leave the baseline freely (fixed), but one added must say why.
+      - name: The axe baseline only grows with a reason
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: bash tools/ci/check-axe-baseline.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
+
+      - name: Build
+        run: dotnet build src/IncidentManager.Web -c Release -nologo
+
+      - name: Start CaseBook (Development, demo data)
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ConnectionStrings__Default: Data Source=${{ runner.temp }}/a11y.db
+          EvidenceStore__RootPath: ${{ runner.temp }}/a11y-evidence
+        run: |
+          nohup dotnet run --no-build -c Release --project src/IncidentManager.Web --no-launch-profile \
+            --urls http://localhost:5103 > "$RUNNER_TEMP/casebook.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -s -o /dev/null http://localhost:5103/desk; then echo "Up after ${i} tries."; exit 0; fi
+            sleep 2
+          done
+          echo "::error::CaseBook didn't start"; tail -n 100 "$RUNNER_TEMP/casebook.log"; exit 1
+
+      - name: Cache Playwright's browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tools/a11y/package-lock.json') }}
+
+      - name: Install Playwright and its Chromium
+        working-directory: tools/a11y
+        # The locked packages without lifecycle scripts, and the locked Playwright from node_modules rather than npx,
+        # which could fetch an unpinned one. If apt stalls on a mirror, the browser alone: the runner has its libraries.
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          timeout -k 30 300 ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
+            || ./node_modules/.bin/playwright install --only-shell chromium
+
+      - name: Accessibility and layout hold
+        working-directory: tools/a11y
+        run: node scan.mjs
+        env:
+          BASE_URL: http://localhost:5103
+
+      - name: Accessibility scan summary
+        if: always()
+        run: |
+          cat tools/a11y/.report/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report: the scan didn't run."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: a11y-report
+          path: tools/a11y/.report/
+          include-hidden-files: true   # the folder's name starts with a dot
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: CaseBook's log (on failure)
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/casebook.log" || true
+
   # Real upgrade test on SQL Server 2022: install each recent release into a fresh database (migrate + seed
   # demo cases), then start THIS build against the same database and require it to upgrade in place with
   # every case and audit row intact. Catches lineage breaks, migrations that fail on existing data, and
