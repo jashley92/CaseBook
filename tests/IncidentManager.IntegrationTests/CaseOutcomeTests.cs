@@ -175,6 +175,94 @@ public sealed class CaseOutcomeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_close_out_started_from_an_older_brief_is_refused_rather_than_superseding_a_colleagues_newer_one()
+    {
+        var (db, svc, id) = await OpenCaseAsync();
+        await using var _ = db;
+        // Analyst A opens Close-out: the boxes start from the current brief (version 2).
+        var prefilled = (await svc.GetDetailAsync(id))!.Briefs.Single(b => b.IsCurrent);
+        // Analyst B saves a newer brief meanwhile.
+        await svc.ReviseBriefAsync(id, prefilled.Id, "Session token replayed from a Tor exit node.",
+            "Account takeover via token theft, not MFA fatigue.", prefilled.Known, prefilled.OpenQuestions);
+
+        // A closes with the text the boxes started with.
+        var stale = new CaseService.CaseClosing(CaseOutcomeCatalog.Confirmed, prefilled.Summary!, "Probably MFA fatigue.",
+            ExpectedBriefId: prefilled.Id);
+        await svc.Invoking(s => s.ChangePhaseAsync(id, CasePhase.Closed, null, closing: stale))
+            .Should().ThrowAsync<StaleEditException>().WithMessage("*brief*changed*");
+
+        var c = (await svc.GetDetailAsync(id))!;
+        c.Phase.Should().NotBe(CasePhase.Closed);
+        c.Briefs.Single(b => b.IsCurrent).WorkingAssessment.Should().Be("Account takeover via token theft, not MFA fatigue.",
+            "the colleague's newer brief stays current");
+
+        // Having seen it, A closes again from the now-current brief: that goes through.
+        var current = c.Briefs.Single(b => b.IsCurrent);
+        await svc.ChangePhaseAsync(id, CasePhase.Closed, null, closing: stale with { ExpectedBriefId = current.Id });
+        (await svc.GetDetailAsync(id))!.Phase.Should().Be(CasePhase.Closed);
+    }
+
+    [Fact]
+    public async Task A_close_out_keeping_the_summary_and_a_conclusion_a_colleague_has_since_revised_is_refused()
+    {
+        var (db, svc, id) = await OpenCaseAsync();
+        await using var _ = db;
+        var prefilled = (await svc.GetDetailAsync(id))!.Briefs.Single(b => b.IsCurrent);
+        // B revises only the conclusion; A's boxes still hold the summary (unchanged) and the conclusion as it was.
+        await svc.ReviseBriefAsync(id, prefilled.Id, prefilled.Summary!, "Account takeover via token theft.",
+            prefilled.Known, prefilled.OpenQuestions);
+
+        var stale = new CaseService.CaseClosing(CaseOutcomeCatalog.Confirmed, prefilled.Summary!, prefilled.WorkingAssessment!,
+            ExpectedBriefId: prefilled.Id);
+        await svc.Invoking(s => s.ChangePhaseAsync(id, CasePhase.Closed, null, closing: stale))
+            .Should().ThrowAsync<StaleEditException>().WithMessage("*brief*changed*");
+
+        var c = (await svc.GetDetailAsync(id))!;
+        c.Phase.Should().NotBe(CasePhase.Closed);
+        c.Briefs.Single(b => b.IsCurrent).WorkingAssessment.Should().Be("Account takeover via token theft.",
+            "the stale conclusion doesn't replace the colleague's");
+    }
+
+    [Fact]
+    public async Task A_close_out_from_the_current_brief_that_changes_only_the_conclusion_writes_it_and_keeps_the_summary()
+    {
+        var (db, svc, id) = await OpenCaseAsync();
+        await using var _ = db;
+        var prefilled = (await svc.GetDetailAsync(id))!.Briefs.Single(b => b.IsCurrent);
+
+        await svc.ChangePhaseAsync(id, CasePhase.Closed, null, closing: new(CaseOutcomeCatalog.Confirmed, prefilled.Summary!,
+            "Account takeover; no payment was made.", ExpectedBriefId: prefilled.Id));
+
+        var c = (await svc.GetDetailAsync(id))!;
+        c.Phase.Should().Be(CasePhase.Closed);
+        var brief = c.Briefs.Single(b => b.IsCurrent);
+        brief.Id.Should().NotBe(prefilled.Id, "the closing brief is a new version");
+        brief.Version.Should().Be(prefilled.Version + 1);
+        brief.Summary.Should().Be(prefilled.Summary);
+        brief.WorkingAssessment.Should().Be("Account takeover; no payment was made.");
+    }
+
+    [Fact]
+    public async Task A_close_out_started_with_no_brief_writes_the_closing_brief_when_there_still_is_none()
+    {
+        // A case without a current brief (the close-out's text then starts with no brief: Guid.Empty).
+        var (db, svc, id) = await OpenCaseAsync();
+        await using var _ = db;
+        await using (var raw = NewContext())
+            await raw.CaseBriefs.Where(b => b.CaseId == id).ExecuteDeleteAsync();
+        (await svc.GetDetailAsync(id))!.Briefs.Should().BeEmpty();
+
+        await svc.ChangePhaseAsync(id, CasePhase.Closed, null, closing: new(CaseOutcomeCatalog.Confirmed,
+            "Credential phishing gave an attacker the session.", "Account takeover; no payment was made.", ExpectedBriefId: Guid.Empty));
+
+        var c = (await svc.GetDetailAsync(id))!;
+        c.Phase.Should().Be(CasePhase.Closed);
+        var brief = c.Briefs.Single(b => b.IsCurrent);
+        brief.Summary.Should().Be("Credential phishing gave an attacker the session.");
+        brief.WorkingAssessment.Should().Be("Account takeover; no payment was made.");
+    }
+
+    [Fact]
     public async Task An_unchanged_closing_brief_does_not_add_a_version_and_the_list_filters_by_outcome()
     {
         var (db, svc, id) = await OpenCaseAsync();

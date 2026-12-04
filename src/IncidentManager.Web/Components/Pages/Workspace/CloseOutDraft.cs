@@ -34,6 +34,10 @@ public sealed class CloseOutDraft
     private readonly Dictionary<string, string> _conclusionRefs = new(StringComparer.Ordinal);
     private Guid? _prefilledFor;
 
+    /// <summary>The brief version the text started from (<see cref="Guid.Empty"/> for none), sent with the close so one
+    /// a colleague revised meanwhile is refused rather than superseded unseen.</summary>
+    public Guid BriefId { get; set; }
+
     /// <summary>Starts a draft at "now" (an existing one keeps its time, ticks and text).</summary>
     public void Begin(DateTime nowWall)
     {
@@ -50,6 +54,7 @@ public sealed class CloseOutDraft
         var brief = c.Briefs.FirstOrDefault(b => b.IsCurrent);
         _summaryRefs.Clear();
         _conclusionRefs.Clear();
+        BriefId = brief?.Id ?? Guid.Empty;
         Summary = TagText.ToEditable(brief?.Summary ?? c.Summary, _summaryRefs);
         Conclusion = TagText.ToEditable(brief?.WorkingAssessment, _conclusionRefs);
         Outcome = null;
