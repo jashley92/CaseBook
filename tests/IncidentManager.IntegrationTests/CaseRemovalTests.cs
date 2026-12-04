@@ -167,7 +167,7 @@ public sealed class CaseRemovalTests
         (await cases.IsCaseNumberAvailableAsync(s.BadNumber)).Should().BeFalse("it holds its number until it's purged");
         (await new CaseNumberGenerator(database.NewContext()).NextSequenceAsync(2026)).Should().Be(3);
 
-        var listed = (await Removal(database).ListAsync()).Should().ContainSingle().Subject;
+        var listed = (await Removal(database).ListAsync()).Rows.Should().ContainSingle().Subject;
         listed.Number.Should().Be(s.BadNumber);
         listed.RestorableUntilUtc.Should().Be(_clock.UtcNow.AddDays(30));
 
@@ -179,6 +179,45 @@ public sealed class CaseRemovalTests
             (await db.CaseLinks.CountAsync()).Should().Be(2);
             (await db.Cases.SingleAsync(c => c.Id == s.Bad)).IsArchived.Should().BeTrue("it comes back as it was");
         }
+    }
+
+    /// <summary>A removed restricted case is listed to an administrator only through their own need-to-know (BUG-707's
+    /// rule): one whose role has Administer but not ViewRestricted gets a count, not its title, number or reason, and can't
+    /// restore or purge it by its id. Cleared, assigned to it, or not restricted, it's listed and handled as before.</summary>
+    [Theory, MemberData(nameof(Providers))]
+    public async Task A_removed_restricted_case_is_listed_restored_and_purged_only_through_the_admins_need_to_know(string provider)
+    {
+        using var database = Open(provider);
+        var s = await SeedAsync(database);
+        await using (var db = database.NewContext())
+        {
+            var c = await db.Cases.SingleAsync(x => x.Id == s.Bad);
+            c.Restrict("ic1", _clock.UtcNow);
+            await db.SaveChangesAsync();
+        }
+        await Removal(database).RemoveAsync(s.Bad, s.BadNumber, "Insider matter opened twice");
+
+        var uncleared = new TestCurrentUser { UserId = "admin2", PermissionSet = [Permission.ViewCases, Permission.Administer] };
+        var list = await Removal(database, uncleared).ListAsync();
+        list.Rows.Should().BeEmpty("they couldn't see the case on any live list either");
+        list.Hidden.Should().Be(1, "the page says one is there without naming it");
+        await Removal(database, uncleared).Invoking(r => r.RestoreAsync(s.Bad)).Should().ThrowAsync<InvalidOperationException>();
+        await Removal(database, uncleared).Invoking(r => r.PurgeNowAsync(s.Bad, s.BadNumber)).Should().ThrowAsync<InvalidOperationException>();
+        await using (var db = database.NewContext())
+            (await db.Cases.IgnoreQueryFilters().SingleAsync(c => c.Id == s.Bad)).PurgedAtUtc.Should().BeNull();
+
+        var cleared = (await Removal(database).ListAsync());
+        cleared.Hidden.Should().Be(0);
+        cleared.Rows.Should().ContainSingle().Which.Number.Should().Be(s.BadNumber);
+
+        await using (var db = database.NewContext())
+        {
+            db.Set<CaseAssignment>().Add(new CaseAssignment { CaseId = s.Bad, UserId = "admin2", UserDisplayName = "Admin Two",
+                Role = CaseAssignmentRole.Analyst, AssignedAtUtc = _clock.UtcNow, AssignedBy = "ic1" });
+            await db.SaveChangesAsync();
+        }
+        (await Removal(database, uncleared).ListAsync()).Rows.Should().ContainSingle("assigned to it, they have need-to-know");
+        await Removal(database, uncleared).RestoreAsync(s.Bad);
     }
 
     [Theory, MemberData(nameof(Providers))]
@@ -215,7 +254,7 @@ public sealed class CaseRemovalTests
         (await Cases(database).IsCaseNumberAvailableAsync(s.BadNumber)).Should().BeTrue("the number is free again");
         (await new CaseNumberGenerator(database.NewContext()).NextSequenceAsync(2026)).Should().Be(2, "the next case takes it back");
         await removal.Invoking(r => r.RestoreAsync(s.Bad)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*purged*");
-        (await removal.ListAsync()).Should().ContainSingle().Which.Title.Should().BeNull("a purged case keeps no title");
+        (await removal.ListAsync()).Rows.Should().ContainSingle().Which.Title.Should().BeNull("a purged case keeps no title");
     }
 
     [Theory, MemberData(nameof(Providers))]
