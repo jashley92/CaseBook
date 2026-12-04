@@ -29,6 +29,17 @@ public sealed partial class DateFormatGuardTests
         offenders.Should().BeEmpty("times on screen go through TimeDisplay (UX-57), not a format written in the component");
     }
 
+    // A task due picked as a bare date is 23:59 on the organization's calendar (WF-64). The Brief card printed it with
+    // DateOnly, its date in the viewer's zone, so a New York organization's "due 4 Dec" read "due 5 Dec" east of New York
+    // while the Tasks tab said 4 Dec. It prints the day the due stands for, as the Tasks tab does.
+    [Fact]
+    public void Brief_card_prints_a_task_due_on_the_organizations_calendar()
+    {
+        var card = File.ReadAllText(Path.Combine(WebRoot(), "Components", "Pages", "CaseTabs", "CaseBriefCard.razor"));
+        card.Should().NotContain("TimeDisp.DateOnly(due)");
+        card.Should().Contain("TimeDisp.Day(due, OrgZone.Current)");
+    }
+
     // ToString("u"), and a date written with a time ("yyyy-MM-dd HH:mm", "yyyy-MM-dd h:mm tt").
     [GeneratedRegex("""ToString\("u"\)|yyyy-MM-dd[ ,]+h""", RegexOptions.IgnoreCase)]
     private static partial Regex RawStamp();

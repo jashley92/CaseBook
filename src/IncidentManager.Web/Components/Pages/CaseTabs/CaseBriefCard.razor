@@ -14,6 +14,7 @@
 @inject IncidentManager.Application.Content.IMarkdownService Md
 @inject IncidentManager.Application.Abstractions.IUserDirectory Users
 @inject TimeDisplay TimeDisp
+@inject IncidentManager.Application.Abstractions.IOrganizationTimeZone OrgZone
 @inject ToastService Toasts
 @inject ISeverityLabels SevLabels
 
@@ -456,7 +457,7 @@
                             @(string.IsNullOrWhiteSpace(t.Owner) ? "Unassigned" : Users.DisplayFor(t.Owner))
                             @if (t.DueAtUtc is { } due)
                             {
-                                <span class="@(t.IsOverdue(now) ? "text-danger" : "")" title="@TimeDisp.Long(due)"> · @(t.IsOverdue(now) ? "overdue, was due" : "due") @TimeDisp.DateOnly(due)</span>
+                                <span class="@(t.IsOverdue(now) ? "text-danger" : "")" title="@TimeDisp.Long(due)"> · @(t.IsOverdue(now) ? "overdue, was due" : "due") @TimeDisp.Day(due, OrgZone.Current)</span>@* WF-64: a bare-date due is the organization's day, as on the Tasks tab *@
                             }
                         </span>
                     </li>
