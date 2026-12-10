@@ -408,7 +408,9 @@ public static class SettingsCatalog
 
         new SettingDefinition("Access:LogScope", "Access-log scope", "Access logging", SettingKind.Text,
             "Which views are logged. Artifact and export access is always logged unless this is off. " +
-            "This log sits outside the audit chain and can be pruned.", "All",
+            "This log sits outside the audit chain and can be pruned. The Desk's \"since you last looked\" and Recent cases " +
+            "learn when you opened a case from this log, so with restricted-only they track restricted cases alone, and with " +
+            "logging off they track none.", "All",
             Options: [new("All", "Every case open"), new("RestrictedOnly", "Restricted-case opens only"), new("Off", "Off")]),
         new SettingDefinition("Access:CoalesceWindowMinutes", "Access-log coalesce window (minutes)", "Access logging", SettingKind.Int,
             "Repeat views of the same case or artifact by the same user within this window fold into one row " +
