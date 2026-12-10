@@ -245,16 +245,91 @@ first with `casebook-keytool export`.
 
 ## Notes
 
-### Unreleased
+### v1.22.0
 
-- **Releases are signed.** From this release each bundle has a `.sig` beside the `.zip` and `.sha256`: a signature by
-  CaseBook's release key. The upgrade checks it, with the keys the installed scripts pin, before expanding the bundle or
-  running anything in it, and refuses a bundle whose signature doesn't verify. Upgrading **to** this release is checked
-  by the hash as before (v1.21.0's scripts pin no key); every upgrade **from** it checks the signature.
+**No migrations.** Two new settings, both optional: `Diagnostics:SlowSqlMs` (default 1000) and `Diagnostics:SlowPageMs`
+(default 2000), under Administration → Performance logging. The DBA schema script is unchanged.
+
+**Releases are signed:**
+
+- **Each bundle has a `.sig`** beside the `.zip` and `.sha256`: a signature by CaseBook's release key. The upgrade checks
+  it, with the keys the installed scripts pin, before expanding the bundle or running anything in it, and refuses a
+  bundle whose signature doesn't verify. Upgrading **to** this release is checked by the hash as before (v1.21.0's
+  scripts pin no key); every upgrade **from** it checks the signature.
 - **A bundle can be checked offline.** On a server without github.com, put the release's `.sha256` and `.sig` beside the
   zip, or pass `-ExpectedSha256 <hex>`. Before, an offline upgrade checked nothing.
 - **`Test-CaseBookBundle.ps1`** checks a bundle without upgrading, for a workstation or a first install.
 - `-AllowUnsigned` takes a bundle with no `.sig` (a release from before signing, for a downgrade), checked by its hash.
+
+**The deploy kit:**
+
+- **The upgrade fails safe.** Every failure after the app pool stops rolls back, not only a failed warm-up. The previous
+  build is started again only on a database whose migrations it knows. The pre-upgrade backup is read back before
+  anything is deployed. DbaApplies installs are recognized from the app account's database role.
+- **A gMSA or domain app pool account resolves**, so `<site>-deploy` gets its read access again. Installs already
+  affected need that access granted by hand until this release is installed. The upgrade's exit code is 0 on success.
+- **Kerberos.** `Verify-Install.ps1` and the upgrade warn when the site's host name has no `HTTP/<host>` SPN, with the
+  `setspn -S` that fixes it. Diagnostics → *Windows sign-in* shows which protocol sign-ins used.
+- **PowerShell 7 is refused** by the install, upgrade and verify scripts before they change anything: use `powershell.exe`.
+- **The upgrade warns when people are using CaseBook**, naming how many pages are open, and asks again.
+- **`IncidentManager.Web.dll --verify-database`** checks a database without starting the site. The restore drill runs it
+  on its copy, never uses the live database's name for that copy, and only drops a scratch database it marked itself.
+- **The backup set holds the chain key and evidence key files** when they're kept outside the signing key's folder.
+
+**New:**
+
+- **Lists keep their filters and page in the address**, so Back, a reload or a copied link opens Find, Indicators,
+  Improvement actions, the Access log and the Desk as you left them. A list filtered to nothing says so and offers
+  *Clear the filters*.
+- **Popouts close when you're done with them:** on Escape, a click outside or Tab out, with focus back on their button.
+- **Show me around.** The Desk, Cases, a case, Find and the Program report each have a short guide that rings one
+  control at a time.
+- **The Program report says what moved** since the previous quarter, in up to four plain sentences, also in its CSV and
+  the quarterly email.
+- **A pasted import that isn't valid JSON says where and why**, in characters, marks the line, and offers a fix for
+  stray quotes, escaping and curly quotes. A fenced AI answer or one after a chat line is found.
+- **The email template editor** puts tokens at the cursor, offers them on `{{`, checks the draft as you type ("Did you
+  mean {{Assignee}}?"), refuses to save a broken token, and previews live.
+- **Slow database commands and pages are logged** (event ids 5902–5904), and Diagnostics → *How fast it's been* shows
+  counts, medians and the slowest since start-up.
+- **Accessibility.** Every page passes an automated WCAG 2.x AA scan in light, dark and at phone width: landmarks,
+  names that match what's on screen, contrast, larger targets, keyboard-scrollable tables and focus back to the opener.
+
+**Fixes:**
+
+- **A colleague's newer change is no longer lost** to a stale page or dialog: a phase, severity or class change, a
+  correction to a milestone's time, a regulator's notice, a task's owner, the origin, an entity's verdict, a setting, an
+  email template, an attack step's place, *Assign to me*, *Follow up as a task*, and closing a case over a newer brief.
+  Each is refused, saying what changed, so you can look again.
+- **Doubles are refused:** the playbook offer applied twice, the same note or comment put on the timeline twice, and the
+  same file uploaded twice at once.
+- **Need-to-know.** Administrators not cleared for a restricted case no longer see its number, title or files on Removed
+  cases, the withdrawn-evidence pane, Diagnostics' evidence findings or the undelivered-alert banner, nor a queued import
+  into it. Moving evidence to or from a restricted case asks before naming it on the other. Restriction rules match user
+  ids in any casing.
+- **Dates.** A task due on a bare date shows as the organization's day everywhere (the Brief card, Desk, Agenda,
+  Now/Next, the Briefing, Find and the Word report), and an imported one is due at the end of that day. Imported
+  date-only timeline steps keep their date east of UTC. Timeline day headers name their own offset across a DST change.
+  The Access log shows its times in UTC, and the legal register labels its UTC times.
+- **Evidence.** Files are read as stored while being encrypted; a refused swap puts the record back; a purge during a
+  re-check or a conversion no longer raises the drift alarm or brings the file back; files the nightly purge couldn't
+  delete are retried; moving evidence checks the quota; the evidence panel's download follows the safe-download policy;
+  a name ending in a dot is seen as able to run; previewing a purged file records no "Viewed"; a package sent while its
+  case is removed records how each file ended; a failed large-upload start frees its slot.
+- **Imports and exports.** An indicator CSV with a row starting with `{`, or an AI answer starting with `[`, is read
+  correctly; *Fix the quotes* keeps edits made since Preview; an import no longer lowers an indicator's TLP. The legal
+  register and program report CSVs use the organization's labels, and the cases CSV leaves `contained_utc` blank when
+  containment wasn't needed (new last column `containment_not_needed`).
+- **Other:** a legal-hold release approval is refused if the request changed since it was read; an expired system token
+  no longer holds its name; a refused chat webhook URL shows as failing on Diagnostics; the IOC feed's `?since=` delta
+  carries indicators that came into view without an edit.
+
+**Worth knowing:**
+
+- **The Desk's "since you last looked" and Recent cases read case opens from the access log.** With `Access:LogScope`
+  set to `RestrictedOnly` they follow restricted cases only, and with `Off` none. The setting now says so.
+- **Evidence drift findings are kept in memory.** After a restart, Diagnostics shows *Clean so far* with how many files
+  have been checked since start-up, until every file has had its turn.
 
 ### v1.21.0
 
