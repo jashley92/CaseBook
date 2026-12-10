@@ -124,6 +124,17 @@ function Invoke-CaseBookBundleCheck {
     # 1. The signature.
     $keyId = $null
     $sigPath = "$zipFull.sig"
+    if (-not (Test-Path -LiteralPath $sigPath -PathType Leaf) -and $Keys.Count -gt 0 -and -not $AllowUnsigned -and $Tag -and $Web) {
+        # An upgrade script from before signing (v1.20.x and earlier) downloads a release's zip and .sha256 but not its .sig,
+        # then hands over to this one. Fetch the .sig from the bundle's release, so that upgrade isn't refused as unsigned.
+        $fetched = Join-Path $WorkDir ("$name.sig." + [guid]::NewGuid().ToString('N'))
+        $sigWeb = $Web.Clone(); $sigWeb.TimeoutSec = 30
+        try {
+            Invoke-WebRequest @sigWeb -Uri "https://github.com/$Repository/releases/download/$Tag/$name.sig" -OutFile $fetched
+            $sigPath = $fetched
+            $notes.Add("No $name.sig beside the bundle: fetched it from the $Tag release on github.com/$Repository.")
+        } catch { Remove-Item -LiteralPath $fetched -ErrorAction SilentlyContinue }
+    }
     if (Test-Path -LiteralPath $sigPath -PathType Leaf) {
         if ($Keys.Count -eq 0) {
             $notes.Add("$name.sig is beside it, but this script pins no release key to check it with, so it's checked by its SHA-256.")
@@ -144,6 +155,8 @@ function Invoke-CaseBookBundleCheck {
         }
         $warnings.Add("The bundle isn't signed (no $name.sig). -AllowUnsigned: it's checked by its SHA-256 only.")
     }
+
+    if ($sigPath -ne "$zipFull.sig") { Remove-Item -LiteralPath $sigPath -ErrorAction SilentlyContinue }
 
     # 2. The hash.
     $hashSource = $null; $expected = $null; $from = $null

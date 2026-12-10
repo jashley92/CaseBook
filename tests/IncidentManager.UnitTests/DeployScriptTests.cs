@@ -408,4 +408,14 @@ public partial class DeployScriptCultureTests
         expand.Should().BeGreaterThan(handover);
         script.Should().NotContain("Expand-Archive -Path $BundleZip", "Expand-Archive is many times slower in Windows PowerShell 5.1");
     }
+
+    [Fact]
+    public void Verify_Install_accepts_the_sites_certificate_with_a_compiled_callback_not_a_script_block()
+    {
+        // The WebSocket client checks the certificate on a thread-pool thread, where a script block fails with "There is no
+        // Runspace available", so the handshake check failed on a site that offers WebSockets.
+        var verify = File.ReadAllText(Path.Combine(DeployScriptTests.RepoRoot(), "deploy", "Verify-Install.ps1"));
+        verify.Should().NotContain("ServerCertificateValidationCallback = { $true }");
+        verify.Should().Contain("ServerCertificateValidationCallback = $acceptAnyCertificate");
+    }
 }

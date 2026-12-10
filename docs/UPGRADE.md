@@ -245,7 +245,20 @@ first with `casebook-keytool export`.
 
 ## Notes
 
+### Unreleased
+
+- **An upgrade from v1.20.x or earlier with `-Version` works.** Those releases' upgrade script downloads the zip and its
+  `.sha256` but not the `.sig`, and v1.22.0's script, which it hands over to, refused the bundle as unsigned (nothing was
+  changed). The bundle's script now fetches the `.sig` from the release when none is beside the zip.
+- **`Verify-Install.ps1 -Url`'s WebSocket check no longer fails on a site that offers WebSockets.** It failed with "There
+  is no Runspace available", because the certificate check ran a PowerShell script block on a .NET thread.
+
 ### v1.22.0
+
+**Upgrading from v1.20.x or earlier:** `Upgrade-CaseBook.ps1 -Version v1.22.0` stops, with nothing changed, saying the
+bundle isn't signed: the installed script downloads the zip and its `.sha256` but not the `.sig`. Download all three from
+the release into one folder and run `Upgrade-CaseBook.ps1 -BundleZip <folder>\casebook-v1.22.0.zip`. Sites on v1.21.0
+use `-Version` as usual.
 
 **No migrations.** Two new settings, both optional: `Diagnostics:SlowSqlMs` (default 1000) and `Diagnostics:SlowPageMs`
 (default 2000), under Administration → Performance logging. The DBA schema script is unchanged.
