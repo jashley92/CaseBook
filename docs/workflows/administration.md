@@ -298,4 +298,5 @@ If the red integrity banner appears, follow [troubleshooting](../operations/trou
 `/access-log`: who opened which case and who downloaded which artifact or export, grouped into view sessions
 (`Access:CoalesceWindowMinutes`), filterable by actor, case, type, restricted-only and date, with a CSV export.
 `Access:LogScope` controls what's recorded (Off, RestrictedOnly, All). It's outside the audit chain and can be
-pruned. Leadership also sees a "Viewed by" panel on each case's Audit tab.
+pruned. The Desk's "since you last looked" and Recent cases read case opens from this log, so they follow
+restricted cases only under RestrictedOnly and nothing under Off. Leadership also sees a "Viewed by" panel on each case's Audit tab.

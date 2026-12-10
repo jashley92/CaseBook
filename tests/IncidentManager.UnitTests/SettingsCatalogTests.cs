@@ -175,4 +175,12 @@ public class SettingsCatalogTests
 
         SettingsCatalog.IsEditable("Email:From").Should().BeTrue();
     }
+
+    [Fact]
+    public void The_access_log_scope_warns_that_the_Desk_reads_case_opens_from_the_log()
+    {
+        // The Desk's "since you last looked" and Recent cases only know a case was opened if the open was logged.
+        SettingsCatalog.ByKey["Access:LogScope"].Description
+            .Should().Contain("since you last looked").And.Contain("Recent cases");
+    }
 }
