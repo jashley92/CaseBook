@@ -76,6 +76,19 @@ $cfg = $null
 # The shared deploy helpers, for the runtime check (Get-CaseBookRuntimeWarning); this script still runs without them.
 $casebookLib = Join-Path $PSScriptRoot 'lib\CaseBookIis.ps1'
 if (Test-Path $casebookLib) { . $casebookLib }
+# The smoke test asks the site directly, so it accepts whatever certificate the site has (a private CA, a name the
+# binding doesn't carry). This is a compiled callback, not a script block: the WebSocket client checks the certificate on
+# a thread-pool thread, where a script block fails with "There is no Runspace available" and the handshake fails with it.
+if (-not ('CaseBookVerifyTls' -as [type])) {
+    Add-Type -TypeDefinition @'
+public static class CaseBookVerifyTls {
+    public static bool AcceptAny(object sender, System.Security.Cryptography.X509Certificates.X509Certificate certificate,
+        System.Security.Cryptography.X509Certificates.X509Chain chain, System.Net.Security.SslPolicyErrors errors) { return true; }
+}
+'@
+}
+$acceptAnyCertificate = [System.Delegate]::CreateDelegate([System.Net.Security.RemoteCertificateValidationCallback],
+    [CaseBookVerifyTls].GetMethod('AcceptAny'))
 # The ASP.NET Core Module, wherever this PowerShell can see it. A 32-bit PowerShell (Windows PowerShell (x86))
 # has System32 redirected to SysWOW64 and $env:ProgramFiles pointed at "Program Files (x86)", so check the real
 # 64-bit locations (Sysnative, ProgramW6432) and the module's registry key in both views as well.
@@ -330,7 +343,7 @@ if ($Url) {
     $schemaUrl = ([Uri]$Url).GetLeftPart([UriPartial]::Authority) + '/api/import/cases/schema'
     Info "GET $schemaUrl (anonymous)"
     $prevCallback = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
-    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $acceptAnyCertificate
     try {
         $req = [System.Net.HttpWebRequest]::Create($schemaUrl)
         $req.Proxy = $null; $req.AllowAutoRedirect = $false; $req.Timeout = 30000
@@ -366,7 +379,7 @@ if ($Url) {
         @{ Path = '/agenda/feed.ics'; Want = @(404);      What = 'calendar subscriptions' }
     )
     $prevCallback = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
-    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $acceptAnyCertificate
     try {
         foreach ($c in $anonChecks) {
             $probe = $siteRoot + $c.Path
@@ -450,7 +463,7 @@ if ($Url) {
     $blazor = $siteRoot + '/_blazor'
     Info "POST $blazor/negotiate, then a WebSocket to $blazor (Windows integrated auth)"
     $prevCallback = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
-    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $acceptAnyCertificate
     try {
         $negotiated = $null
         try {

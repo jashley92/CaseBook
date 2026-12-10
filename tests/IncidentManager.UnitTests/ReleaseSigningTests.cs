@@ -233,6 +233,47 @@ public sealed class ReleaseSigningTests
     }
 
     [Fact]
+    public void A_bundle_handed_over_without_its_sig_fetches_it_from_its_release()
+    {
+        // An upgrade script from before signing (v1.20.x and earlier) downloads the zip and .sha256, not the .sig, and hands
+        // over to the bundle's script, which used to refuse the bundle as unsigned. It now fetches the .sig from the release.
+        var r = Run(SigningFixture + """
+
+            $script:requests = @()
+            $script:sigSource = $null
+            function Invoke-WebRequest { param($Uri, $OutFile, [switch] $UseBasicParsing, $TimeoutSec, $Proxy, [switch] $ProxyUseDefaultCredentials)
+                $script:requests += $Uri
+                if (-not $script:sigSource) { throw 'The remote server returned an error: (404) Not Found.' }
+                Copy-Item -LiteralPath $script:sigSource -Destination $OutFile }
+            $web = @{ UseBasicParsing = $true; TimeoutSec = 300 }
+            try {
+                $out = [ordered]@{}
+                $z = New-TestBundle; Write-TestSha $z
+                Write-TestSig $z $rsa; $script:sigSource = Join-Path $dir 'release.sig'; Move-Item -LiteralPath "$z.sig" -Destination $script:sigSource
+                $out.fetched = Check @{ ZipPath = $z; Keys = $keys; Web = $web; Repository = 'casebook-test/repo' }
+                $out.fetchedUri = @($script:requests)[0]
+                $out.leftBeside = Test-Path -LiteralPath "$z.sig"
+                $script:requests = @()
+
+                $script:sigSource = $null
+                $out.missing = Check @{ ZipPath = $z; Keys = $keys; Web = $web }
+                $script:requests = @()
+                $out.allowed = Check @{ ZipPath = $z; Keys = $keys; Web = $web; AllowUnsigned = $true }
+                $out.allowedRequests = $script:requests.Count
+            } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+            ConvertTo-Json -Depth 4 -Compress -InputObject $out
+            """);
+        var fetched = Outcome(r, "fetched");
+        fetched.Ok.Should().BeTrue(fetched.Error);
+        fetched.KeyId.Should().Be("0123456789abcdef");
+        r.GetProperty("fetchedUri").GetString().Should().Be("https://github.com/casebook-test/repo/releases/download/v9.9.9/casebook-v9.9.9.zip.sig");
+        r.GetProperty("leftBeside").GetBoolean().Should().BeFalse("the fetched .sig is read from a temporary file and removed");
+        Outcome(r, "missing").Error.Should().Contain("isn't signed", "a release with no .sig is still refused");
+        Outcome(r, "allowed").Ok.Should().BeTrue();
+        r.GetProperty("allowedRequests").GetInt32().Should().Be(0, "-AllowUnsigned asks for no signature");
+    }
+
+    [Fact]
     public void Test_CaseBookBundle_checks_a_bundle_offline_and_fails_when_it_is_not_verified()
     {
         foreach (var shell in Shells())
