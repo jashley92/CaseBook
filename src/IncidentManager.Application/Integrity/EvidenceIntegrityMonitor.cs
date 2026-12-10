@@ -4,7 +4,9 @@ namespace IncidentManager.Application.Integrity;
 /// The most recent evidence-at-rest verification outcome, for the in-app banner/panel (F-17). PROD-53: when runs check
 /// one share of the files each, <see cref="Drifts"/> holds what every file was found in at its latest check: a drift
 /// stays until that file is checked again (and dropped if its evidence was removed). <see cref="CheckedCount"/> is the
-/// latest run's, out of <see cref="TotalCount"/> in the store.
+/// latest run's, out of <see cref="TotalCount"/> in the store. <see cref="CoveredCount"/> is how many of the store's files
+/// have been checked since the app started: drift is held in memory only, so until every file has had its turn, a file
+/// that drifted before a restart reads clean.
 /// </summary>
 public sealed record EvidenceIntegrityStatus(
     bool IsClean,
@@ -12,7 +14,12 @@ public sealed record EvidenceIntegrityStatus(
     int DriftCount,
     IReadOnlyList<EvidenceDrift> Drifts,
     DateTimeOffset CheckedAtUtc,
-    int TotalCount = 0);
+    int TotalCount = 0,
+    int CoveredCount = 0)
+{
+    /// <summary>Whether every file in the store has been checked since the app started.</summary>
+    public bool CoversEveryFile => CoveredCount >= TotalCount;
+}
 
 /// <summary>
 /// Holds the latest evidence-at-rest verification result app-wide (singleton, in-memory) and decides
@@ -51,7 +58,9 @@ public sealed class EvidenceIntegrityMonitor : IEvidenceIntegrityMonitor
     private readonly object _gate = new();
     private EvidenceIntegrityStatus? _current;
     private HashSet<(Guid EvidenceId, EvidenceDriftKind Kind)> _alerted = [];
-    private readonly Dictionary<EvidenceDriftKind, EvidenceDrift> _conditions = [];   // PROD-57: raised by RecordCondition until cleared
+    private readonly Dictionary<EvidenceDriftKind, EvidenceDrift> _conditions = [];
+    private bool _fullPassDone;                 // a run over every file has finished since start-up
+    private readonly HashSet<Guid> _covered = [];   // otherwise, the files checked since start-up   // PROD-57: raised by RecordCondition until cleared
 
     public EvidenceIntegrityStatus? Current
     {
@@ -71,7 +80,7 @@ public sealed class EvidenceIntegrityMonitor : IEvidenceIntegrityMonitor
             var others = (_current?.Drifts ?? []).Where(d => !(d.EvidenceId == Guid.Empty && d.Kind == kind)).ToList();
             var drifts = detail is null ? others : [.. others, _conditions[kind]];
             _current = new EvidenceIntegrityStatus(drifts.Count == 0, _current?.CheckedCount ?? 0, drifts.Count, drifts,
-                _current?.CheckedAtUtc ?? whenUtc, _current?.TotalCount ?? 0);
+                _current?.CheckedAtUtc ?? whenUtc, _current?.TotalCount ?? 0, _current?.CoveredCount ?? 0);
             var key = (Guid.Empty, kind);
             fresh = detail is not null && !_alerted.Contains(key);
             if (detail is null) _alerted.Remove(key); else _alerted.Add(key);
@@ -87,6 +96,17 @@ public sealed class EvidenceIntegrityMonitor : IEvidenceIntegrityMonitor
         return alert;
     }
 
+    // Files checked since start-up that are still in the store. A run over every file covers it; files added after it are
+    // checked at their turn like any other, so they count as covered too rather than holding the figure below the total.
+    private int Covered(EvidenceVerificationResult result)
+    {
+        if (result.CoversEveryFile) _fullPassDone = true;
+        if (_fullPassDone) return result.TotalCount;
+        _covered.UnionWith(result.CheckedIds!);
+        if (result.KnownIds is { } known) _covered.IntersectWith(known);
+        return _covered.Count;
+    }
+
     private bool Record(EvidenceVerificationResult result, DateTimeOffset whenUtc)
     {
         lock (_gate)
@@ -99,7 +119,7 @@ public sealed class EvidenceIntegrityMonitor : IEvidenceIntegrityMonitor
             // PROD-57: a store-wide condition stays until it's cleared, whatever a run found.
             var drifts = merged.Concat(_conditions.Values.Where(c => !merged.Any(d => d.EvidenceId == Guid.Empty && d.Kind == c.Kind))).ToList();
             _current = new EvidenceIntegrityStatus(
-                drifts.Count == 0, result.CheckedCount, drifts.Count, drifts, whenUtc, result.TotalCount);
+                drifts.Count == 0, result.CheckedCount, drifts.Count, drifts, whenUtc, result.TotalCount, Covered(result));
 
             // REV-09: latched per drift, not per episode. A file that stays unreadable mustn't hide a second file's bytes
             // being swapped weeks later. What's still drifted stays latched; what cleared can alert again.

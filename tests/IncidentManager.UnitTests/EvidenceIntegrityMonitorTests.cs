@@ -142,4 +142,29 @@ public class EvidenceIntegrityMonitorTests
             .Should().HaveCount(7).And.OnlyContain(n => n > 800 && n < 1_200, "random ids spread about evenly");
         EvidenceIntegrityVerifier.ShareOf(Guid.NewGuid(), 1).Should().Be(0);
     }
+
+    [Fact]
+    public void Until_every_file_has_had_its_turn_since_start_up_the_status_says_how_many_have()
+    {
+        // Drift is held in memory, so after a restart a clean result covers only the files checked since then.
+        var m = new EvidenceIntegrityMonitor();
+        Guid[] known = [Shot, Memo, Guid.NewGuid()];
+
+        m.RecordResult(Share([Shot], known), T0);
+        m.Current!.CoveredCount.Should().Be(1);
+        m.Current.CoversEveryFile.Should().BeFalse();
+
+        m.RecordResult(Share([Memo], known), T0.AddHours(8));
+        m.Current!.CoveredCount.Should().Be(2);
+
+        m.RecordResult(Share([known[2]], [Shot, known[2]]), T0.AddHours(16));
+        m.Current!.CoveredCount.Should().Be(2, "a file that left the store no longer counts");
+        m.Current.CoversEveryFile.Should().BeTrue();
+
+        var full = new EvidenceIntegrityMonitor();
+        full.RecordResult(Clean(3), T0);
+        full.Current!.CoversEveryFile.Should().BeTrue("a run over every file covers the store");
+        full.RecordResult(Share([Shot], known), T0.AddHours(8));
+        full.Current!.CoveredCount.Should().Be(3);
+    }
 }

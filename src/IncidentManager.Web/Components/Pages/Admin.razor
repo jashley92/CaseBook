@@ -552,7 +552,12 @@
                                 <tr>
                                     <td style="width:32%">Overall</td>
                                     <td>
-                                        @if (ev.IsClean)
+                                        @if (ev.IsClean && !ev.CoversEveryFile)
+                                        {
+                                            @* Drift is held in memory: a file not yet checked since start-up may have drifted before it. *@
+                                            <span class="im-badge im-b-warn">Clean so far</span>
+                                        }
+                                        else if (ev.IsClean)
                                         {
                                             <span class="im-badge im-b-ok">Clean</span>
                                         }
@@ -571,6 +576,10 @@
                                             }
                                             · @TimeDisplay.UtcLabelled(ev.CheckedAtUtc)
                                         </span>
+                                        @if (!ev.CoversEveryFile)
+                                        {
+                                            <div class="small text-muted">@($"{ev.CoveredCount:N0} of {ev.TotalCount:N0} files checked since the app started. Findings from before a restart aren't kept, so drift in the others shows again when their turn comes.")</div>
+                                        }
                                     </td>
                                 </tr>
                                 @foreach (var d in _evidenceDrifts?.Shown ?? [])
