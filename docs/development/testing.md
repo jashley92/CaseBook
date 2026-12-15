@@ -7,12 +7,12 @@ What's tested, how to run it, what isn't covered, and what to check by hand befo
 | Project | Tests | References | Runs against |
 |---|---|---|---|
 | `tests/IncidentManager.UnitTests` | ~490 test methods (plus ~160 `InlineData` rows) | Domain, Application, Infrastructure | Plain objects |
-| `tests/IncidentManager.IntegrationTests` | ~495 test methods | Application, Infrastructure, Web | In-memory SQLite per test class; some also on SQL Server; `HostStartupSmokeTests` and `ApiEndpointTests` boot the real host |
+| `tests/IncidentManager.IntegrationTests` | ~495 test methods | Application, Infrastructure, Web | In-memory SQLite per test class; some also on SQL Server; `HostStartupSmokeTests` and `ApiEndpointTests` boot the real host; Razor component tests (bUnit) in `Components/` |
 
 Packages: xUnit 2.9, AwesomeAssertions 9 (the Apache-2.0 fork of FluentAssertions, same `.Should()` API),
-coverlet (coverage isn't collected in CI), and `Microsoft.AspNetCore.Mvc.Testing` for the host test. There's no
-mocking library; fakes are hand-written. There are **no** browser end-to-end tests and **no** Razor component
-(bUnit) tests.
+coverlet (coverage isn't collected in CI), `Microsoft.AspNetCore.Mvc.Testing` for the host test, and bUnit 2 for
+component tests (see [Component tests](#component-tests-bunit)). There's no mocking library; fakes are hand-written.
+There are **no** browser end-to-end tests.
 
 ### Helpers (`tests/IncidentManager.IntegrationTests/TestDoubles.cs` and nearby)
 
@@ -62,6 +62,49 @@ Each test creates and drops its own database. There are two kinds:
   again on SQL Server when `CASEBOOK_TEST_SQL` is set, as a row named `provider: "SqlServer"`. Without a server the row
   doesn't exist rather than passing as a skip. To put a test on both engines, take `string provider`, start with
   `TestDatabase.Open(provider)` and build contexts from it.
+
+### Component tests (bUnit)
+
+A component test renders a `.razor` component with its injected services, types and clicks in it as a user would,
+and checks what it draws and what it calls back. Use one for logic that lives in the page: a type-ahead, a guard that
+drops a stale result, a banner that comes and goes, a bulk toggle. Skip components that are only layout.
+
+They live in `tests/IncidentManager.IntegrationTests/Components/`, in the integration project because that project
+already references Web and has the SQLite helpers, so a page can run on the real services. Derive from
+`ComponentTest` (`Components/ComponentTest.cs`), which registers what pages commonly inject: `ToastService`
+(`Toasts`), `TimeDisplay`, `UnsavedEdits`, `IClock` (`Clock`), `ICurrentUser` (`User`, a SysAdmin), `IUserDirectory`,
+`ISeverityLabels`, `IMarkdownService`, `ISlaTargetsProvider`, an empty `IConfiguration`, bUnit's fake
+`NavigationManager`, `IJSRuntime` in loose mode (every call answers the default), a user who meets every policy (so
+`AuthorizeView` shows its content; narrow it with `Auth`), and the real `CaseService`, `NotificationDeadlineService`,
+`LessonsService` and `NotificationRuleService` over in-memory SQLite, opened only when one is first asked for.
+
+```csharp
+public sealed class MyPickerTests : ComponentTest
+{
+    [Fact]
+    public async Task Typing_finds_a_case()
+    {
+        var open = await CreateCaseAsync("Phishing at the front desk");   // through the real CaseService
+        var cut = Render<MyPicker>(p => p.Add(x => x.CaseId, open.Id));
+        cut.Find("input").Input("phish");
+        cut.WaitForAssertion(() => cut.FindAll("li").Should().ContainSingle());
+    }
+}
+```
+
+- **Fake a service** by registering your own in the test's constructor, `Services.AddSingleton<IFoo>(new FakeFoo())`:
+  the last registration wins. Do it before the first `Render` or `Cases`, since bUnit locks the services once one is
+  resolved. A script a component reads a value from needs `JSInterop.Setup<T>("name").SetResult(...)`.
+- **Make one query slow** to test a stale-result guard (BUG-482, BUG-601): add a `GatedReadInterceptor("text in the
+  SQL")` to `Interceptors` in the constructor, `Arm()` it, start the first search without awaiting it
+  (`cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "..." }))`), await `Held`, type
+  the newer search, then `Release()` and check the newer results stayed (`CaseLinkPickerTests`). It awaits rather
+  than blocking, so the renderer stays free; `HeldReadInterceptor` blocks its thread, which would block bUnit's
+  renderer too.
+- **After an `await` in the component,** check with `cut.WaitForAssertion(...)`, not a plain assertion, and find
+  elements again rather than holding one across a render.
+- `RecordingRenderer`, older, is a hand-written renderer for a few typing tests that check what the server sends the
+  browser box by box. Use bUnit for new tests.
 
 ### Writing tests that don't flake
 
@@ -232,8 +275,9 @@ To check a commit by hand: `SONAR_TOKEN=... SONAR_WAIT_SECONDS=0 bash tools/ci/c
 
 ## What is not covered
 
-- **The browser.** No end-to-end tests; no component tests. UI logic in `.razor` files (dialogs, forms, the
-  workspace) is exercised only through its services.
+- **The browser.** No end-to-end tests. Component tests cover a few pieces of page logic (the ATT&CK step picker, the
+  related-case picker); most UI logic in `.razor` files (dialogs, forms, the workspace) is exercised only through its
+  services.
 - **HTTP endpoints**, mostly. `HostStartupSmokeTests` covers a few downloads (passive loads, the download budget, 404s,
   CAP-12's evidence package once by its ticket)
   and `ApiEndpointTests` the `/api` endpoints of CAP-09, CAP-13 and CAP-14 (token sign-in, scoping, the 304 and
