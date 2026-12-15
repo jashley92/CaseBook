@@ -53,3 +53,4 @@ repositories.
 | Microsoft.NET.Test.Sdk, Microsoft.AspNetCore.Mvc.Testing | 17.14.1, 10.x | MIT |
 | coverlet.collector | 6.0.4 | MIT |
 | [AwesomeAssertions](https://github.com/AwesomeAssertions/AwesomeAssertions) | 9.6.0 | Apache-2.0 |
+| [bunit](https://github.com/bUnit-dev/bUnit) | 2.15.2 | MIT |
