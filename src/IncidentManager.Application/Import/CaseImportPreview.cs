@@ -144,8 +144,15 @@ public sealed class CaseImportPreview
     public bool HasAnything => IncludedItemCount > 0;
 }
 
+/// <summary>A preview row the reviewer can include or leave out (the Import page's per-section check / uncheck all).</summary>
+public interface IImportIncludable
+{
+    bool Include { get; set; }
+    bool Applied { get; }
+}
+
 /// <summary>One editable timeline row in the preview.</summary>
-public sealed class ImportTimelineRow
+public sealed class ImportTimelineRow : IImportIncludable
 {
     public bool Include { get; set; } = true;
     public bool Applied { get; set; }
@@ -200,7 +207,7 @@ public sealed class ImportAssignmentRow
 }
 
 /// <summary>One editable entity/IOC row in the preview.</summary>
-public sealed class ImportEntityRow
+public sealed class ImportEntityRow : IImportIncludable
 {
     public bool Include { get; set; } = true;
     public bool Applied { get; set; }
@@ -216,7 +223,7 @@ public sealed class ImportEntityRow
 }
 
 /// <summary>One editable action-item row in the preview.</summary>
-public sealed class ImportActionItemRow
+public sealed class ImportActionItemRow : IImportIncludable
 {
     public bool Include { get; set; } = true;
     public bool Applied { get; set; }

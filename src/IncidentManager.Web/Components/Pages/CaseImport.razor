@@ -498,7 +498,7 @@ else if (_pending.Count > 0)
     @if (p.Timeline.Count > 0)
     {
         <div class="im-card nc-card">
-            <div class="fw-semibold mb-2">Timeline <span class="text-muted small">(@p.Timeline.Count(r => r.Include) of @p.Timeline.Count)</span></div>
+            <div class="fw-semibold mb-2">Timeline <span class="text-muted small">(@p.Timeline.Count(r => r.Include) of @p.Timeline.Count)</span>@IncludeAll(p.Timeline, "timeline entries")</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
                     <thead><tr><th style="width:2rem"></th><th style="width:12rem">When (@TimeDisp.Label)</th><th style="width:8rem">Kind</th><th style="width:9rem">Type</th><th>Description</th><th style="width:10rem">Source</th></tr></thead>
@@ -617,7 +617,7 @@ else if (_pending.Count > 0)
     @if (p.Entities.Count > 0)
     {
         <div class="im-card nc-card">
-            <div class="fw-semibold mb-2">Entities <span class="text-muted small">(@p.Entities.Count(r => r.Include) of @p.Entities.Count)</span></div>
+            <div class="fw-semibold mb-2">Entities <span class="text-muted small">(@p.Entities.Count(r => r.Include) of @p.Entities.Count)</span>@IncludeAll(p.Entities, "entities", RefreshGates)</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
                     <thead><tr><th style="width:2rem"></th><th style="width:9rem">Type</th><th>Value</th><th style="width:9rem">Disposition</th><th style="width:7rem">TLP</th><th style="width:10rem">Source</th></tr></thead>
@@ -646,7 +646,7 @@ else if (_pending.Count > 0)
     @if (p.ActionItems.Count > 0)
     {
         <div class="im-card nc-card">
-            <div class="fw-semibold mb-2">Tasks <span class="text-muted small">(@p.ActionItems.Count(r => r.Include) of @p.ActionItems.Count)</span></div>
+            <div class="fw-semibold mb-2">Tasks <span class="text-muted small">(@p.ActionItems.Count(r => r.Include) of @p.ActionItems.Count)</span>@IncludeAll(p.ActionItems, "tasks")</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
                     <thead><tr><th style="width:2rem"></th><th>Title</th><th style="width:12rem">Owner</th><th style="width:12rem">Due (@TimeDisp.Label)</th></tr></thead>
@@ -1343,6 +1343,25 @@ else if (_pending.Count > 0)
             case "ours": t.Environment = StepEnvironment.Ours; break;
             default: t.Environment = StepEnvironment.Vendor; break;
         }
+    }
+
+    // Check / uncheck every row of one preview section, as the Entities tab's paste review. A row already written by an
+    // earlier, interrupted apply isn't touched (it's skipped on the retry either way). Entities pass RefreshGates: what's
+    // included changes the gate (BUG-385).
+    private RenderFragment IncludeAll(IEnumerable<IImportIncludable> rows, string what, Func<Task>? after = null) => __builder =>
+    {
+        <span class="ms-2 small fw-normal">
+            <button type="button" class="btn btn-sm btn-link p-0 me-2" aria-label="@($"Check all {what}")"
+                    @onclick="() => SetIncluded(rows, true, after)">Check all</button>
+            <button type="button" class="btn btn-sm btn-link p-0" aria-label="@($"Uncheck all {what}")"
+                    @onclick="() => SetIncluded(rows, false, after)">Uncheck all</button>
+        </span>
+    };
+
+    private static async Task SetIncluded(IEnumerable<IImportIncludable> rows, bool include, Func<Task>? after)
+    {
+        foreach (var r in rows.Where(r => !r.Applied)) r.Include = include;
+        if (after is not null) await after();
     }
 
     // The existing-case target: picked from the search, or cleared ("change") to search again.
