@@ -19,6 +19,16 @@
 <PageHeader Title="Import case"
            Subtitle="Import a case-import JSON document, STIX 2.1 bundle or IOC CSV. Nothing is written until you review the preview and apply it." />
 
+@* Opened from a case's Actions menu (or its Entities tab): the import goes into that case unless the preview's target is changed. *@
+@if (_reviewingPendingId is null && _intoCase is { } into)
+{
+    <div class="alert alert-info d-flex align-items-center gap-2 py-2">
+        <span class="bi bi-box-arrow-in-down" aria-hidden="true"></span>
+        <span>Importing into <span class="im-casenum">@into.CaseNumber</span> — @into.Title. You can pick another case, or a new one, in the preview.</span>
+        <a class="ms-auto small" href="@($"cases/{into.Id}")">Back to the case</a>
+    </div>
+}
+
 @* PROD-33: programmatic submissions awaiting human review, and the reviewing banner. *@
 @if (_reviewingPendingId is not null)
 {
@@ -437,14 +447,28 @@ else if (_pending.Count > 0)
             }
             else
             {
-                <div class="d-flex flex-wrap gap-2 align-items-end">
-                    <div>
-                        <label class="form-label small mb-1" for="imp-existing-number">Case number</label>
-                        <input id="imp-existing-number" class="form-control form-control-sm" style="max-width:16rem" @bind="_existingNumber"
-                               placeholder="e.g. 2026-04_Phishing_Wave" />
-                    </div>
-                    <button class="btn btn-sm btn-outline-primary" @onclick="() => ResolveExisting(p)" disabled="@string.IsNullOrWhiteSpace(_existingNumber)">Find</button>
-                    @if (_existingError is not null) { <span class="text-danger small">@_existingError</span> }
+                <div style="max-width:36rem">
+                    <label class="form-label small mb-1" for="imp-existing-query">Case</label>
+                    <input id="imp-existing-query" class="form-control form-control-sm" placeholder="Search by number or title" autocomplete="off"
+                           @bind="_existingQuery" @bind:event="oninput" @bind:after="() => SearchExisting(p)" />
+                    @if (_existingResults.Count > 0)
+                    {
+                        <div class="list-group mt-1" role="listbox" aria-label="Matching cases">
+                            @foreach (var r in _existingResults)
+                            {
+                                <button type="button" class="list-group-item list-group-item-action py-1 small text-start" @onclick="() => PickExisting(p, r)">
+                                    <strong>@r.CaseNumber</strong> — @r.Title
+                                    <span class="text-nowrap ms-1"><RungMark Value="r.Classification" /></span>
+                                    @if (r.IsArchived) { <span class="im-badge im-b-neutral ms-1">Archived</span> }
+                                    else if (r.IsClosed) { <span class="im-badge im-b-neutral ms-1">Closed</span> }
+                                </button>
+                            }
+                        </div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(_existingQuery) && !_existingSearching)
+                    {
+                        <div class="form-text">No matching cases that you have access to.</div>
+                    }
                 </div>
             }
         }
@@ -835,6 +859,8 @@ else if (_pending.Count > 0)
     {
         var nav = _navigations.Begin();
         if (PendingId is null) LeaveReview();   // Back to queue, or the plain address: no queued review open
+        var into = IntoCaseId is { } intoId ? await Import.ResolveCaseAsync(intoId) : null;
+        if (_navigations.IsCurrent(nav)) _intoCase = into;
         await LoadQueue();
         if (PendingId is not { } pid || (pid == _reviewingPendingId && _preview is not null) || !_navigations.IsCurrent(nav)) return;
 
@@ -883,8 +909,8 @@ else if (_pending.Count > 0)
         _rejecting = false;
         _rejectNote = null;
         _parseError = null;
-        _existingNumber = null;
-        _existingError = null;
+        _existingQuery = "";
+        _existingResults = [];
         _fileName = null;
         (_zoneNote, _readZoneId) = (null, null);   // BUG-655
         _fixNote = null;   // CAP-41
@@ -926,8 +952,10 @@ else if (_pending.Count > 0)
     private PastedJsonFault? _parseFault;
     private string? _fixNote;
     private bool _showSample;
-    private string? _existingNumber;
-    private string? _existingError;
+    private string _existingQuery = "";
+    private IReadOnlyList<ImportTargetCase> _existingResults = [];
+    private bool _existingSearching;
+    private (Guid Id, string CaseNumber, string Title, CaseOrigin Origin)? _intoCase;   // the case in ?into=, when visible
 
     // PROD-32: AI prompt generator state.
     private bool _showPromptBuilder;
@@ -1226,8 +1254,8 @@ else if (_pending.Count > 0)
         (_preview, _shown) = (null, null);
         _text = null;
         _error = null;
-        _existingNumber = null;
-        _existingError = null;
+        _existingQuery = "";
+        _existingResults = [];
         _fileName = null;
         (_zoneNote, _readZoneId) = (null, null);   // BUG-655
         _fixNote = null;   // CAP-41
@@ -1320,30 +1348,34 @@ else if (_pending.Count > 0)
         p.ExistingCaseNumber = null;
         p.ExistingTitle = null;
         p.ExistingOrigin = null;
-        _existingNumber = null;
-        _existingError = null;
-        _finds.Invalidate();   // BUG-601: a Find still running is for the target just cleared
+        _existingQuery = "";
+        _existingResults = [];
+        _finds.Invalidate();   // BUG-601: a search still running is for the target just cleared
     }
 
-    private async Task ResolveExisting(CaseImportPreview p)
+    // The target picker searches as you type. BUG-601 / BUG-482: each search takes a ticket and only the latest one's
+    // results land, so a slower earlier query (or one for a target since cleared, a new preview, a Clear) can't replace them.
+    private async Task SearchExisting(CaseImportPreview p)
     {
-        _existingError = null;
         var t = _finds.Begin();
-        var found = await Import.ResolveCaseByNumberAsync(_existingNumber ?? "");
-        // BUG-601: an earlier Find landing after a later one (or after "change", a new preview, a Clear) set the target to
-        // the case it found, and Apply imported into it.
+        if (string.IsNullOrWhiteSpace(_existingQuery)) { _existingResults = []; _existingSearching = false; return; }
+        _existingSearching = true;
+        var found = await Import.SearchCasesAsync(_existingQuery);
         if (!_finds.IsCurrent(t) || !ReferenceEquals(_preview, p)) return;
-        if (found is { } c)
-        {
-            p.ExistingCaseId = c.Id;
-            p.ExistingCaseNumber = c.CaseNumber;
-            p.ExistingTitle = c.Title;
-            p.ExistingOrigin = c.Origin;
-        }
-        else
-        {
-            _existingError = "No case with that number is visible to you. Check the number and try again.";
-        }
+        _existingResults = found;
+        _existingSearching = false;
+    }
+
+    private void PickExisting(CaseImportPreview p, ImportTargetCase c)
+    {
+        _finds.Invalidate();
+        p.ExistingCaseId = c.Id;
+        p.ExistingCaseNumber = c.CaseNumber;
+        p.ExistingTitle = c.Title;
+        p.ExistingOrigin = c.Origin;
+        _existingQuery = "";
+        _existingResults = [];
+        _existingSearching = false;
     }
 
     private async Task Apply()

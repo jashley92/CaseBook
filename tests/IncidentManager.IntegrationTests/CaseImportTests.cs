@@ -1572,5 +1572,33 @@ public sealed class CaseImportTests : IDisposable
             (await verify.Cases.SingleAsync(x => x.Id == caseId)).Origin.Should().Be(CaseOrigin.ThirdParty);
     }
 
+    [Fact]
+    public async Task The_target_picker_matches_number_or_title_ignoring_case_and_lists_open_cases_first()
+    {
+        await using var db = NewContext();
+        var cases = NewCaseService(db);
+        var older = await cases.CreateAsync(new CreateCaseRequest
+            { DescriptiveName = "Phish", Title = "Phishing wave", Classification = Classification.Incident, Severity = Severity.High });
+        var archived = await cases.CreateAsync(new CreateCaseRequest
+            { DescriptiveName = "Phish2", Title = "Old phishing", Classification = Classification.Incident, Severity = Severity.Low });
+        var other = await cases.CreateAsync(new CreateCaseRequest
+            { DescriptiveName = "Ransom", Title = "Encrypted servers", Classification = Classification.Incident, Severity = Severity.High });
+        await using (var write = NewContext())
+        {
+            (await write.Cases.SingleAsync(c => c.Id == archived.Id)).IsArchived = true;
+            await write.SaveChangesAsync();
+        }
+        var svc = NewImportService(db);
+
+        var byTitle = await svc.SearchCasesAsync("PHISH");
+        byTitle.Select(c => c.Id).Should().Equal(older.Id, archived.Id);   // the open one ahead of the newer archived one
+        byTitle[1].IsArchived.Should().BeTrue();
+        byTitle[0].IsArchived.Should().BeFalse();
+
+        var otherNumber = (await db.Cases.SingleAsync(c => c.Id == other.Id)).CaseNumber;
+        (await svc.SearchCasesAsync(otherNumber[^6..])).Should().ContainSingle(c => c.Id == other.Id);
+        (await svc.SearchCasesAsync("   ")).Should().BeEmpty();
+    }
+
     public void Dispose() => _connection.Dispose();
 }

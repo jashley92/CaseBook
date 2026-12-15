@@ -111,6 +111,11 @@
                         @* PROD-11: supersede this case by the one work continues on (link + optional IOC copy + notes). *@
                         <button class="dropdown-item" @onclick='() => Open("supersede")'>Supersede as a duplicate…</button>
                     }
+                    @if (Access.CanEdit)
+                    {
+                        @* The Import page with this case as the target (changeable in its preview). *@
+                        <a class="dropdown-item" href="@($"cases/import?into={Case.Id}")">Import into this case…</a>
+                    }
                     @* S-08: need-to-know. Anyone who can edit may restrict; only the IC or a cleared role may lift it. *@
                     @if (Access.CanEdit && !Case.IsRestricted)
                     {
