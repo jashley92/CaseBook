@@ -19,8 +19,9 @@
 <PageHeader Title="Import case"
            Subtitle="Import a case-import JSON document, STIX 2.1 bundle or IOC CSV. Nothing is written until you review the preview and apply it." />
 
-@* Opened from a case's Actions menu (or its Entities tab): the import goes into that case unless the preview's target is changed. *@
-@if (_reviewingPendingId is null && _intoCase is { } into)
+@* Opened from a case's Actions menu (or its Entities tab): until there's a preview, which then shows (and can change) its own
+   target, say which case a document goes into. *@
+@if (_reviewingPendingId is null && _preview is null && _intoCase is { } into)
 {
     <div class="alert alert-info d-flex align-items-center gap-2 py-2">
         <span class="bi bi-box-arrow-in-down" aria-hidden="true"></span>
@@ -442,7 +443,7 @@ else if (_pending.Count > 0)
             {
                 <div class="alert alert-info py-2 mb-0">
                     Importing into <span class="im-casenum">@p.ExistingCaseNumber</span> — @p.ExistingTitle
-                    <button class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="() => ClearExisting(p)">change</button>
+                    <button class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="() => SetTarget(p, null)">change</button>
                 </div>
             }
             else
@@ -456,7 +457,7 @@ else if (_pending.Count > 0)
                         <div class="list-group mt-1" role="listbox" aria-label="Matching cases">
                             @foreach (var r in _existingResults)
                             {
-                                <button type="button" class="list-group-item list-group-item-action py-1 small text-start" @onclick="() => PickExisting(p, r)">
+                                <button type="button" class="list-group-item list-group-item-action py-1 small text-start" @onclick="() => SetTarget(p, r)">
                                     <strong>@r.CaseNumber</strong> — @r.Title
                                     <span class="text-nowrap ms-1"><RungMark Value="r.Classification" /></span>
                                     @if (r.IsArchived) { <span class="im-badge im-b-neutral ms-1">Archived</span> }
@@ -465,7 +466,7 @@ else if (_pending.Count > 0)
                             }
                         </div>
                     }
-                    else if (!string.IsNullOrWhiteSpace(_existingQuery) && !_existingSearching)
+                    else if (!string.IsNullOrWhiteSpace(_existingQuery) && _existingResultsFor == _existingQuery)
                     {
                         <div class="form-text">No matching cases that you have access to.</div>
                     }
@@ -765,7 +766,7 @@ else if (_pending.Count > 0)
     // Back to queue, a newer Preview, Clear, leaving). Each read takes a ticket and lands only while it is current:
     // _navigations for each visit to the page's address, _previews for the preview shown (a pasted, uploaded or queued
     // one; Apply and Reject act only on the current one), _reads for a file or the box being read, _queue for the pending
-    // list, _finds for the case lookup.
+    // list, _finds for the target picker's searches.
     private readonly LoadSequence _navigations = new();
     private readonly LoadSequence _reads = new();
     private readonly LoadSequence _previews = new();
@@ -859,8 +860,12 @@ else if (_pending.Count > 0)
     {
         var nav = _navigations.Begin();
         if (PendingId is null) LeaveReview();   // Back to queue, or the plain address: no queued review open
-        var into = IntoCaseId is { } intoId ? await Import.ResolveCaseAsync(intoId) : null;
-        if (_navigations.IsCurrent(nav)) _intoCase = into;
+        if (PendingId is null && IntoCaseId != _intoResolvedFor)
+        {
+            _intoResolvedFor = IntoCaseId;
+            var into = IntoCaseId is { } intoId ? await Import.ResolveCaseAsync(intoId) : null;
+            if (_navigations.IsCurrent(nav)) _intoCase = into;
+        }
         await LoadQueue();
         if (PendingId is not { } pid || (pid == _reviewingPendingId && _preview is not null) || !_navigations.IsCurrent(nav)) return;
 
@@ -894,7 +899,6 @@ else if (_pending.Count > 0)
     {
         if (_reviewingPendingId is null) return;
         _previews.Invalidate();
-        _finds.Invalidate();
         _reviewingPendingId = null;
         (_preview, _shown) = (null, null);
         ClearReviewState();
@@ -909,8 +913,7 @@ else if (_pending.Count > 0)
         _rejecting = false;
         _rejectNote = null;
         _parseError = null;
-        _existingQuery = "";
-        _existingResults = [];
+        ResetPicker();
         _fileName = null;
         (_zoneNote, _readZoneId) = (null, null);   // BUG-655
         _fixNote = null;   // CAP-41
@@ -954,8 +957,10 @@ else if (_pending.Count > 0)
     private bool _showSample;
     private string _existingQuery = "";
     private IReadOnlyList<ImportTargetCase> _existingResults = [];
-    private bool _existingSearching;
+    private string? _existingResultsFor;   // the query _existingResults answer, so "no matches" waits for its search
+    private CancellationTokenSource? _existingSearch;   // the debounced search in flight
     private (Guid Id, string CaseNumber, string Title, CaseOrigin Origin)? _intoCase;   // the case in ?into=, when visible
+    private Guid? _intoResolvedFor;   // the ?into= _intoCase was looked up for
 
     // PROD-32: AI prompt generator state.
     private bool _showPromptBuilder;
@@ -1249,13 +1254,11 @@ else if (_pending.Count > 0)
         // BUG-601: a read, preview or lookup still running is for what's being cleared.
         _reads.Invalidate();
         _previews.Invalidate();
-        _finds.Invalidate();
         _parseError = null;
         (_preview, _shown) = (null, null);
         _text = null;
         _error = null;
-        _existingQuery = "";
-        _existingResults = [];
+        ResetPicker();
         _fileName = null;
         (_zoneNote, _readZoneId) = (null, null);   // BUG-655
         _fixNote = null;   // CAP-41
@@ -1342,40 +1345,45 @@ else if (_pending.Count > 0)
         }
     }
 
-    private void ClearExisting(CaseImportPreview p)
+    // The existing-case target: picked from the search, or cleared ("change") to search again.
+    private void SetTarget(CaseImportPreview p, ImportTargetCase? c)
     {
-        p.ExistingCaseId = null;
-        p.ExistingCaseNumber = null;
-        p.ExistingTitle = null;
-        p.ExistingOrigin = null;
-        _existingQuery = "";
-        _existingResults = [];
-        _finds.Invalidate();   // BUG-601: a search still running is for the target just cleared
+        p.ExistingCaseId = c?.Id;
+        p.ExistingCaseNumber = c?.CaseNumber;
+        p.ExistingTitle = c?.Title;
+        p.ExistingOrigin = c?.Origin;
+        ResetPicker();
     }
 
-    // The target picker searches as you type. BUG-601 / BUG-482: each search takes a ticket and only the latest one's
-    // results land, so a slower earlier query (or one for a target since cleared, a new preview, a Clear) can't replace them.
+    // BUG-601: a search still running is for a target since picked or cleared, a new preview or a Clear.
+    private void ResetPicker()
+    {
+        _finds.Invalidate();
+        _existingSearch?.Cancel();
+        _existingQuery = "";
+        _existingResults = [];
+        _existingResultsFor = null;
+    }
+
+    // The target picker searches as you type, debounced as the Indicators search (BUG-253: the token goes to the query too,
+    // so one a newer keystroke superseded stops). BUG-601 / BUG-482: only the latest search's results land.
     private async Task SearchExisting(CaseImportPreview p)
     {
         var t = _finds.Begin();
-        if (string.IsNullOrWhiteSpace(_existingQuery)) { _existingResults = []; _existingSearching = false; return; }
-        _existingSearching = true;
-        var found = await Import.SearchCasesAsync(_existingQuery);
-        if (!_finds.IsCurrent(t) || !ReferenceEquals(_preview, p)) return;
-        _existingResults = found;
-        _existingSearching = false;
-    }
-
-    private void PickExisting(CaseImportPreview p, ImportTargetCase c)
-    {
-        _finds.Invalidate();
-        p.ExistingCaseId = c.Id;
-        p.ExistingCaseNumber = c.CaseNumber;
-        p.ExistingTitle = c.Title;
-        p.ExistingOrigin = c.Origin;
-        _existingQuery = "";
-        _existingResults = [];
-        _existingSearching = false;
+        _existingSearch?.Cancel();
+        _existingSearch?.Dispose();
+        _existingSearch = new CancellationTokenSource();
+        var token = _existingSearch.Token;
+        var query = _existingQuery;
+        if (string.IsNullOrWhiteSpace(query)) { (_existingResults, _existingResultsFor) = ([], null); return; }
+        try
+        {
+            await Task.Delay(250, token);
+            var found = await Import.SearchCasesAsync(query, ct: token);
+            if (!_finds.IsCurrent(t) || !ReferenceEquals(_preview, p)) return;
+            (_existingResults, _existingResultsFor) = (found, query);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task Apply()
@@ -1448,6 +1456,8 @@ else if (_pending.Count > 0)
         _previews.Invalidate();
         _queue.Invalidate();
         _finds.Invalidate();
+        _existingSearch?.Cancel();
+        _existingSearch?.Dispose();
         _batchLoad.Invalidate();
     }
 

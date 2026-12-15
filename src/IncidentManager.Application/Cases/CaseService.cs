@@ -3487,17 +3487,8 @@ public sealed class CaseService
         var drill = await db.Cases.AsNoTracking().Where(c => c.Id == caseId).Select(c => c.IsExercise).FirstOrDefaultAsync(ct);
         var q = Scoped(db.Cases.AsNoTracking()).Where(c => c.Id != caseId && c.IsExercise == drill);
         if (linked.Count > 0) q = q.Where(c => !linked.Contains(c.Id));
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            // BUG-51: ignoring case on every provider (SQLite's LIKE via Contains is case-sensitive for non-ASCII and
-            // instr() is case-sensitive outright). ToLower() translates to SQL LOWER(); the invariant overload doesn't.
-            var term = query.Trim().ToLowerInvariant();
-#pragma warning disable CA1304, CA1311, CA1862
-            q = q.Where(c => c.CaseNumber.ToLower().Contains(term) || c.Title.ToLower().Contains(term));
-#pragma warning restore CA1304, CA1311, CA1862
-        }
 
-        return await q.OrderByDescending(c => c.CreatedAtUtc).Take(take)
+        return await q.MatchingNumberOrTitle(query).OrderByDescending(c => c.CreatedAtUtc).Take(take)
             .Select(c => new LinkableCase(c.Id, c.CaseNumber, c.Title, c.Classification, c.Phase))
             .ToListAsync(ct);
     }

@@ -430,14 +430,9 @@ public sealed class CaseImportService
     /// </summary>
     public async Task<IReadOnlyList<ImportTargetCase>> SearchCasesAsync(string? query, int take = 10, CancellationToken ct = default)
     {
-        var term = query?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(term)) return [];
+        if (string.IsNullOrWhiteSpace(query)) return [];
         using var db = _factory.CreateDbContext();
-        // BUG-51, as SearchLinkableCasesAsync: ToLower() translates to SQL LOWER(), so the match ignores case on every provider.
-#pragma warning disable CA1304, CA1311, CA1862
-        return await db.Cases.AsNoTracking().ForUser(_user)
-            .Where(c => c.CaseNumber.ToLower().Contains(term) || c.Title.ToLower().Contains(term))
-#pragma warning restore CA1304, CA1311, CA1862
+        return await db.Cases.AsNoTracking().ForUser(_user).MatchingNumberOrTitle(query)
             .OrderBy(c => c.IsArchived || c.Phase == CasePhase.Closed).ThenByDescending(c => c.CreatedAtUtc).Take(take)
             .Select(c => new ImportTargetCase(c.Id, c.CaseNumber, c.Title, c.Origin, c.Classification,
                 c.Phase == CasePhase.Closed, c.IsArchived))
