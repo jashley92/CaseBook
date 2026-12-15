@@ -115,8 +115,12 @@ public sealed class MyPickerTests : ComponentTest
   `cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(json, "case.json"))`.
 - **A write that fails partway** (to get rows an interrupted apply already wrote): a `DbCommandInterceptor` that
   throws on the matching command once armed (`CaseImportPageTests.RefusedInsert`).
-- `RecordingRenderer`, older, is a hand-written renderer for a few typing tests that check what the server sends the
-  browser box by box. Use bUnit for new tests.
+- **What a keystroke renders**: `cut.RenderCount` counts a component's renders, so a test can check that a keystroke
+  waiting out its typing pause draws nothing, and the box's `value` attribute shows whether a render sent older text
+  over what was typed (`AttackMatrixPickerTests`).
+- **bUnit's `NavigationManager` raises `LocationChanged`** on every `NavigateTo`. To test what a component does when
+  the address has changed without it being told (on the server that arrives after a round trip to the browser),
+  register a `NavigationManager` of your own that only sets `Uri` (`DataTablePageAddressTests.QuietNavigation`).
 
 ### Writing tests that don't flake
 
