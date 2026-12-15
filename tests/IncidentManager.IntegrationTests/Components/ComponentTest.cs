@@ -29,15 +29,17 @@ namespace IncidentManager.IntegrationTests.Components;
 /// <list type="bullet">
 /// <item><see cref="ToastService"/>, <see cref="TimeDisplay"/> (UTC), <see cref="UnsavedEdits"/>, <see cref="IClock"/>
 /// (<see cref="Clock"/>), <see cref="ICurrentUser"/> (<see cref="User"/>, a SysAdmin), <see cref="IUserDirectory"/>,
-/// <see cref="ISeverityLabels"/>, <see cref="IMarkdownService"/>, <see cref="ISlaTargetsProvider"/> and an empty
+/// <see cref="ISeverityLabels"/>, <see cref="IMarkdownService"/>, <see cref="ISlaTargetsProvider"/>, the organization's
+/// time zone (UTC) and an empty
 /// <see cref="IConfiguration"/>;</item>
 /// <item>bUnit's own <c>NavigationManager</c> (<c>Services.GetRequiredService&lt;BunitNavigationManager&gt;()</c> to
 /// read where a click went) and <c>IJSRuntime</c> in loose mode (every call answers the default; set up a reply with
 /// <c>JSInterop.Setup</c> when a component reads one);</item>
 /// <item>a signed-in user who meets every policy in <see cref="Policies"/>, so <c>AuthorizeView</c> shows its
 /// content (narrow it with <see cref="Auth"/>);</item>
-/// <item>the real <see cref="CaseService"/>, <see cref="NotificationDeadlineService"/>, <see cref="LessonsService"/>
-/// and <see cref="NotificationRuleService"/> over an in-memory SQLite database, opened the first time one of them is
+/// <item><see cref="CaseListMemory"/>, and the real <see cref="CaseService"/>, <c>CaseImportService</c>,
+/// <see cref="TeamService"/>, <see cref="NotificationDeadlineService"/>, <see cref="LessonsService"/> and
+/// <see cref="NotificationRuleService"/> over an in-memory SQLite database, opened the first time one of them is
 /// asked for. Interceptors in <see cref="Interceptors"/> (added before then) go on every context, which is how a
 /// test makes one read slow (<see cref="GatedReadInterceptor"/>).</item>
 /// </list>
@@ -82,6 +84,7 @@ public abstract class ComponentTest : BunitContext
         Services.AddSingleton<ISeverityLabels>(new ConfigurationSeverityLabels(config));
         Services.AddSingleton<IMarkdownService, MarkdownService>();
         Services.AddSingleton<ISlaTargetsProvider>(new TestSlaTargets());
+        Services.AddSingleton<IOrganizationTimeZone>(new UtcOrganization());
 
         // The database-backed services: the database opens when the first of them is asked for.
         Services.AddSingleton<IAppDbContextFactory>(_ => new TestDbContextFactory(Options()));
@@ -91,6 +94,10 @@ public abstract class ComponentTest : BunitContext
         Services.AddSingleton(sp => new NotificationRuleService(sp.GetRequiredService<IAppDbContextFactory>(), User, Clock));
         Services.AddSingleton(sp => new NotificationDeadlineService(sp.GetRequiredService<IAppDbContextFactory>(),
             new DeadlinesOff(), sp.GetRequiredService<NotificationRuleService>(), Clock));
+        Services.AddSingleton(sp => new IncidentManager.Application.Import.CaseImportService(
+            sp.GetRequiredService<IAppDbContextFactory>(), User, Clock, sp.GetRequiredService<CaseService>()));
+        Services.AddSingleton(sp => new TeamService(sp.GetRequiredService<IAppDbContextFactory>(), User, Clock));
+        Services.AddSingleton<CaseListMemory>();
         Services.AddSingleton(sp => new LessonsService(sp.GetRequiredService<IAppDbContextFactory>(), User, Clock,
             sp.GetRequiredService<IUserDirectory>()));
     }
@@ -136,6 +143,11 @@ public abstract class ComponentTest : BunitContext
         if (!disposing) return;
         _numbering?.Dispose();
         _connection?.Dispose();
+    }
+
+    private sealed class UtcOrganization : IOrganizationTimeZone
+    {
+        public TimeZoneInfo Current => TimeZoneInfo.Utc;
     }
 
     private sealed class DeadlinesOff : INotificationDeadlineSettingsProvider

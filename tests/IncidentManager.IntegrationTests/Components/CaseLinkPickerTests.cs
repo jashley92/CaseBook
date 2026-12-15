@@ -3,6 +3,7 @@ using Bunit;
 using IncidentManager.Domain.Entities;
 using IncidentManager.Web.Components.Pages.CaseTabs;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace IncidentManager.IntegrationTests.Components;
 
@@ -17,14 +18,14 @@ public sealed class CaseLinkPickerTests : ComponentTest
 
     public CaseLinkPickerTests() => Interceptors.Add(_slowSearch);
 
-    private IRenderedComponent<CaseOverviewTab> RenderConnections(Case open)
+    private async Task<IRenderedComponent<CaseOverviewTab>> RenderConnections(Case open)
     {
         var cut = Render<CaseOverviewTab>(p => p
             .Add(x => x.Case, open)
             .Add(x => x.CaseId, open.Id)
             .Add(x => x.CanEdit, true)
             .Add(x => x.Section, "Connections"));
-        cut.Find("button:contains('Link a case')").Click();
+        await cut.WaitForElement("button:contains('Link a case')").ClickAsync(new MouseEventArgs());
         return cut;
     }
 
@@ -37,7 +38,7 @@ public sealed class CaseLinkPickerTests : ComponentTest
         var open = await CreateCaseAsync("Phishing at the front desk");
         var other = await CreateCaseAsync("Phishing kit reused");
         await CreateCaseAsync("Ransomware on the file server");
-        var cut = RenderConnections(open);
+        var cut = await RenderConnections(open);
 
         cut.Find("#ov-link-query").Input("PHISH");
 
@@ -45,13 +46,13 @@ public sealed class CaseLinkPickerTests : ComponentTest
             .Which.Should().Contain("Phishing kit reused", "the search ignores case and leaves out the case it's on"));
         cut.Find("button:contains('Add link')").HasAttribute("disabled").Should().BeTrue("no case is picked yet");
 
-        cut.Find(".list-group-item-action").Click();
+        await cut.Find(".list-group-item-action").ClickAsync(new MouseEventArgs());   // waits for the render, unlike Click()
 
         cut.Find(".im-badge.im-b-info").TextContent.Should().Be($"{other.CaseNumber} — {other.Title}");
         cut.FindAll("#ov-link-query").Should().BeEmpty("the box gives way to the picked case");
         cut.Find("button:contains('Add link')").HasAttribute("disabled").Should().BeFalse();
 
-        cut.Find("button:contains('Change')").Click();
+        await cut.Find("button:contains('Change')").ClickAsync(new MouseEventArgs());
         cut.Find("#ov-link-query").GetAttribute("value").Should().BeEmpty("Change starts the search again");
         Results(cut).Should().BeEmpty();
     }
@@ -60,7 +61,7 @@ public sealed class CaseLinkPickerTests : ComponentTest
     public async Task A_search_with_no_match_says_so()
     {
         var open = await CreateCaseAsync("Phishing at the front desk");
-        var cut = RenderConnections(open);
+        var cut = await RenderConnections(open);
 
         cut.Find("#ov-link-query").Input("nothing like this");
 
@@ -73,7 +74,7 @@ public sealed class CaseLinkPickerTests : ComponentTest
         var open = await CreateCaseAsync("Current incident");
         await CreateCaseAsync("Phishing kit reused");
         await CreateCaseAsync("Ransomware on the file server");
-        var cut = RenderConnections(open);
+        var cut = await RenderConnections(open);
 
         // "phish" goes out first and is slow; "ransom" goes out after it and answers at once.
         _slowSearch.Arm();
