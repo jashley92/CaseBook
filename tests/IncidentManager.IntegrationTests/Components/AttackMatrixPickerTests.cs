@@ -47,21 +47,20 @@ public sealed class AttackMatrixPickerTests : ComponentTest
         var cut = RenderPicker();
         Shows(cut, "atkm-col-hidden").Should().BeFalse("with nothing typed every tactic shows");
 
-        // The first letter brings the Clear button, so it draws at once; the matrix filters once typing pauses.
-        var first = Type(cut, "phish");
-        cut.WaitForAssertion(() => Shows(cut, "Clear").Should().BeTrue());
-        Shows(cut, "atkm-filterline").Should().BeFalse();
-        Drawn(cut).Should().Be("phish", "the box isn't sent older text over what's typed");
-        await first;
-        Shows(cut, "atkm-filterline").Should().BeTrue();
-        Shows(cut, "atkm-col-hidden").Should().BeTrue();
-        Drawn(cut).Should().Be("phish");
+        // Each render as it lands, so what a keystroke drew before its pause ran out is checked whatever the timing.
+        var drawn = new List<(string? Box, bool Clear, bool Filtered)>();
+        cut.OnMarkupUpdated += (_, _) => drawn.Add((Drawn(cut), Shows(cut, "Clear"), Shows(cut, "atkm-filterline")));
 
-        // A later keystroke: nothing renders while it pauses, not the box's value and not the matrix.
+        // The first letter brings the Clear button, so it draws at once; the matrix filters once typing pauses.
+        await Type(cut, "phish");
+        drawn.Should().Equal([("phish", true, false), ("phish", true, true)],
+            "the keystroke draws the Clear button and keeps what's typed in the box; the pause draws the filter");
+        Shows(cut, "atkm-col-hidden").Should().BeTrue();
+
+        // A later keystroke: nothing renders while it pauses, not the box's value and not the matrix; only the filter does.
         var renders = cut.RenderCount;
-        var second = Type(cut, "phishing");
-        cut.RenderCount.Should().Be(renders);
-        await second;
+        await Type(cut, "phishing");
+        cut.RenderCount.Should().Be(renders + 1);
 
         // Two quick keystrokes: the first is superseded and draws nothing; the second filters.
         var a = Type(cut, "T1566");
