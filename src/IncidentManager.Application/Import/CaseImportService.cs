@@ -424,18 +424,19 @@ public sealed class CaseImportService
         return c is null ? null : (c.Id, c.CaseNumber, c.Title, c.Origin);
     }
 
-    /// <summary>Resolves a visible case by its case number — for entering an existing target on the import page.</summary>
-    public async Task<(Guid Id, string CaseNumber, string Title, CaseOrigin Origin)?> ResolveCaseByNumberAsync(string caseNumber,
-        CancellationToken ct = default)
+    /// <summary>
+    /// The Import page's target picker: visible cases whose number or title contains <paramref name="query"/>, open ones
+    /// first (newest first within each group), closed and archived ones after them and marked as such.
+    /// </summary>
+    public async Task<IReadOnlyList<ImportTargetCase>> SearchCasesAsync(string? query, int take = 10, CancellationToken ct = default)
     {
-        var n = caseNumber?.Trim();
-        if (string.IsNullOrEmpty(n)) return null;
+        if (string.IsNullOrWhiteSpace(query)) return [];
         using var db = _factory.CreateDbContext();
-        var c = await db.Cases.AsNoTracking().ForUser(_user)
-            .Where(x => x.CaseNumber == n)
-            .Select(x => new { x.Id, x.CaseNumber, x.Title, x.Origin })
-            .FirstOrDefaultAsync(ct);
-        return c is null ? null : (c.Id, c.CaseNumber, c.Title, c.Origin);
+        return await db.Cases.AsNoTracking().ForUser(_user).MatchingNumberOrTitle(query)
+            .OrderBy(c => c.IsArchived || c.Phase == CasePhase.Closed).ThenByDescending(c => c.CreatedAtUtc).Take(take)
+            .Select(c => new ImportTargetCase(c.Id, c.CaseNumber, c.Title, c.Origin, c.Classification,
+                c.Phase == CasePhase.Closed, c.IsArchived))
+            .ToListAsync(ct);
     }
 
     /// <summary>
@@ -1937,3 +1938,7 @@ public sealed class CaseImportService
     /// is edited.</summary>
     public static string SlugSource(string? title) => Case.SlugSource(title) is { Length: > 0 } s ? s : "Imported case";
 }
+
+/// <summary>A case offered by the Import page's target picker (<see cref="CaseImportService.SearchCasesAsync"/>).</summary>
+public sealed record ImportTargetCase(Guid Id, string CaseNumber, string Title, CaseOrigin Origin, Classification? Classification,
+    bool IsClosed, bool IsArchived);

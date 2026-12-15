@@ -32,6 +32,20 @@ public static class CaseQueryExtensions
     }
 
     /// <summary>
+    /// A case picker's match: the case number or title contains <paramref name="text"/>, ignoring case. Unfiltered for a
+    /// blank query. BUG-51: ToLower() translates to SQL LOWER(), so this ignores case on every provider (SQLite's LIKE via
+    /// Contains is case-sensitive for non-ASCII; the invariant overload doesn't translate).
+    /// </summary>
+    public static IQueryable<Case> MatchingNumberOrTitle(this IQueryable<Case> query, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return query;
+        var term = text.Trim().ToLowerInvariant();
+#pragma warning disable CA1304, CA1311, CA1862
+        return query.Where(c => c.CaseNumber.ToLower().Contains(term) || c.Title.ToLower().Contains(term));
+#pragma warning restore CA1304, CA1311, CA1862
+    }
+
+    /// <summary>
     /// Which of <paramref name="caseIds"/> the user's need-to-know reaches (removed cases included), for a list that names
     /// only those and counts the rest: Administer alone doesn't clear anyone for restricted matters (BUG-707's rule).
     /// </summary>

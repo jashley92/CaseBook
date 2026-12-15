@@ -105,6 +105,8 @@
                         {
                             <button class="dropdown-item" @onclick='() => Open("materiality")'>Record materiality determination…</button>
                         }
+                        @* The Import page with this case as the target (changeable in its preview). *@
+                        <a class="dropdown-item" href="@($"cases/import?into={Case.Id}")">Import into this case…</a>
                     }
                     @if (Access.CanEdit && Case.Phase != CasePhase.Closed)
                     {
