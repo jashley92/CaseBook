@@ -592,10 +592,17 @@
                             @if (pivot) { <span class="killchain-pivot-label">Pivot into our network</span> }
                         </div>
                     }
+                    var where = IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step);
                     <div class="killchain-node" style="--tl-color:@Ui.TacticColor(PrimaryTactic(step))">
+                        @* The head is number, glyph and (on a vendor case) the where badge; the stamp gets a line of its
+                           own under it, so every card lines up the same whatever the stamp's length. *@
                         <div class="killchain-node-head">
                             <span class="killchain-idx">@(i + 1)</span>
                             <span class="bi @Ui.TacticGlyph(PrimaryTactic(step))" aria-hidden="true"></span>
+                            @if (where is not null)
+                            {
+                                <span class="im-badge im-b-neutral killchain-where">@where</span>
+                            }
                             @if (IncidentManager.Application.Cases.StepTime.Stated(step) is { } stated)
                             {
                                 <span class="killchain-time tl-approx" title="@stated">@IncidentManager.Application.Cases.StepTime.Short(step)</span>
@@ -603,10 +610,6 @@
                             else
                             {
                                 <time class="killchain-time" title="@TimeDisp.Long(step.OccurredAtUtc)">@TimeDisp.Short(step.OccurredAtUtc)</time>
-                            }
-                            @if (IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step) is { } where)
-                            {
-                                <span class="im-badge im-b-neutral killchain-where">@where</span>
                             }
                         </div>
                         <div class="killchain-tactics">
