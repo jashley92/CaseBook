@@ -67,7 +67,7 @@ On **third-party** cases the lens and lane are *Attack & disclosure*, and the co
   narrative and ATT&CK coverage. Steps at the vendor are marked *At a vendor* in coverage; steps in our environment
   count as ours. The Record labels each "Attack at the vendor" / "Attack in our environment", the chain strip reads
   "Attack chain: the vendor, then our network" once there's a pivot, and the expanded chain marks *Pivot into our
-  network*. The report's attack chain gets a *Where* column (template field `step.where`), its diagram tints the
+  environment*. The report's attack chain gets a *Where* column (template field `step.where`), its diagram tints the
   steps in our network and draws a dashed *pivot* line, and the narrative becomes one "Attack sequence (at the vendor,
   then in our environment)". Stored as `TimelineEntry.Environment` (null on an internal case, and on older vendor
   steps, which read as the vendor's).

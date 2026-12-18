@@ -589,7 +589,7 @@
                         var pivot = IsPivot(tlChain[i - 1], step);
                         <div class="killchain-arrow @(pivot ? "killchain-pivot" : "")" aria-hidden="@Ui.Aria(!pivot)">
                             <span class="bi bi-arrow-right" aria-hidden="true"></span>
-                            @if (pivot) { <span class="killchain-pivot-label">Pivot into our network</span> }
+                            @if (pivot) { <span class="killchain-pivot-label">Pivot into our environment</span> }
                         </div>
                     }
                     var where = IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step);
