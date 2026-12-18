@@ -1414,7 +1414,7 @@ else
 
     private string ChainTitle(List<TimelineEntry> chain) =>
         !IsThirdParty ? "Attack chain"
-        : chain.Any(x => x.Environment == StepEnvironment.Ours) ? "Attack chain: the vendor, then our network"
+        : chain.Any(x => x.Environment == StepEnvironment.Ours) ? "Attack chain: the vendor, then our environment"
         : "Attack chain at the vendor";
 
     // FR-23: the Disclosure timeline (third-party) uses a scoped milestone set, not the generic IR list. The
