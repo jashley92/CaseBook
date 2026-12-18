@@ -47,7 +47,11 @@ public sealed class SkiaReportDiagrams : IReportDiagrams
     private static byte[] DrawChain(DiagramStep[] steps, List<MitreTactic> lanes, Dictionary<int, MitreTactic> primary, bool continues)
     {
         // Sized for print: 1000 units become 17 cm, so 14-unit text prints at about 8.5 pt.
-        const float labelW = 180f, top = 38f, laneH = 76f, pad = 8f;
+        const float labelW = 180f, laneH = 76f, pad = 8f;
+        // A third-party case's headers take a second line for where the step happened: on one line with the number
+        // and time, a column cut it to "our …".
+        var withWhere = steps.Any(s => s.InOurEnvironment is not null);
+        var top = withWhere ? 56f : 38f;
         var height = top + lanes.Count * laneH + 10f;
         var colW = Math.Min(260f, (Width - labelW - 16f) / Math.Max(steps.Length, 1));
 
@@ -83,8 +87,11 @@ public sealed class SkiaReportDiagrams : IReportDiagrams
                     canvas.DrawRect(x, top, colW, lanes.Count * laneH, ours);
                 }
                 using var muted = Fill("#6c757d");
-                var where = s.InOurEnvironment switch { true => " · our network", false => " · vendor", null => "" };
-                canvas.DrawText(Fit($"#{s.Order} · {s.Stated ?? s.OccurredAtUtc.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)}{where}", colW - 4, small), x + colW / 2, top - 12, SKTextAlign.Center, small, muted);
+                var stepHead = $"#{s.Order} · {s.Stated ?? s.OccurredAtUtc.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)}";
+                var where = s.InOurEnvironment switch { true => "our environment", false => "vendor", null => null };
+                canvas.DrawText(Fit(stepHead, colW - 4, small), x + colW / 2, withWhere ? top - 28 : top - 12, SKTextAlign.Center, small, muted);
+                if (where is not null)
+                    canvas.DrawText(Fit(where, colW - 4, small), x + colW / 2, top - 12, SKTextAlign.Center, small, muted);
                 // The pivot: where a third-party case's chain crosses from the vendor into our network.
                 if (i > 0 && steps[i - 1].InOurEnvironment == false && s.InOurEnvironment == true)
                 {

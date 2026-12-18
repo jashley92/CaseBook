@@ -36,7 +36,7 @@ them. Notable behavior:
   and "(Recorded …)" notes for late entries ([timeline.md](../architecture/timeline.md#in-the-case-report)).
 - The attack chain is drawn across ATT&CK tactic lanes; the entity graph is drawn as an image. On a third-party
   case the attack chain is the attacker's steps, at the vendor and (after a pivot) in our environment, with a *Where*
-  column (`step.where`); the diagram tints the steps in our network and marks the pivot. The Event Timeline adds a
+  column (`step.where`); the diagram tints the steps in our environment and marks the pivot. The Event Timeline adds a
   *Disclosure milestones* table (template collection `milestone`: `when`, `type`, `description`, `source`).
 - An attack step's time prints **as it was stated**: "Between 2026-09-02 and 2026-09-05", "2026-09-08 · time not
   stated", "On or before …", "Time not stated" (template field `step.when` does the same), the diagram labels it the
