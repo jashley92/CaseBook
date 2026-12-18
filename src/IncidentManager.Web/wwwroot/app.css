@@ -1845,7 +1845,12 @@ summary { min-height: 1.5rem; }
 .killchain-pivot { display: flex; flex-direction: column; align-items: center; gap: .15rem; color: var(--im-danger);
     border-left: 2px dashed var(--im-danger); border-right: 2px dashed var(--im-danger); padding: 0 .5rem; }
 .killchain-pivot-label { font-size: var(--im-text-xs); font-weight: 600; white-space: nowrap; }
-.killchain-where { margin-left: auto; font-size: var(--im-text-xs); }
+/* The head wraps: the stamp stays whole and the where badge drops to its own line, rather than the badge squeezing
+   the stamp into one word per line and spilling past the card's edge. */
+.killchain-node-head { flex-wrap: wrap; row-gap: 0.25rem; }
+.killchain-time { white-space: nowrap; }
+.killchain-where { flex: 0 0 auto; margin-left: 0; font-size: var(--im-text-xs); white-space: nowrap; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; }
 
 /* ============================================================================
    Command palette + keyboard-first layer (U-22 / U-14 light chords)

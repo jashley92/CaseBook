@@ -633,7 +633,7 @@
                                 }
                             </div>
                         }
-                        <div class="killchain-desc md-body">@((MarkupString)Inline(step.Description))</div>
+                        <div class="killchain-desc md-body" title="@Md.ToPlainText(step.Description)">@((MarkupString)Inline(step.Description))</div>
                     </div>
                 }
             </div>
