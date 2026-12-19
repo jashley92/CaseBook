@@ -245,13 +245,35 @@ first with `casebook-keytool export`.
 
 ## Notes
 
-### Unreleased
+### v1.23.0
 
-- **An upgrade from v1.20.x or earlier with `-Version` works.** Those releases' upgrade script downloads the zip and its
-  `.sha256` but not the `.sig`, and v1.22.0's script, which it hands over to, refused the bundle as unsigned (nothing was
-  changed). The bundle's script now fetches the `.sig` from the release when none is beside the zip.
-- **`Verify-Install.ps1 -Url`'s WebSocket check no longer fails on a site that offers WebSockets.** It failed with "There
-  is no Runspace available", because the certificate check ran a PowerShell script block on a .NET thread.
+**No migrations, and no new settings.** The DBA schema script is unchanged. Sites on v1.21.0 or later upgrade with
+`-Version` as usual.
+
+**Upgrading from v1.20.x or earlier now works with `-Version`.** Those releases' upgrade script downloads the zip and
+its `.sha256` but not the `.sig`, and v1.22.0's script, which it hands over to, refused the bundle as unsigned (nothing
+was changed). The bundle's script now fetches the `.sig` from the release when none is beside the zip.
+
+**New:**
+
+- **Import into a case from the case itself.** A case's Actions menu has **Import into this case…** for anyone who can
+  edit cases. The Import page opens with that case as the target, says so in a banner and links back to it.
+- **Pick the target case by search.** *Add to an existing case* matches case number or title as you type, open cases
+  first. It replaces the exact-number box and its **Find** button.
+- **Check all / Uncheck all** for each section of the import preview.
+
+**Fixes:**
+
+- **Attack chain cards** keep their time on one line. On a vendor case the "in our environment" badge squeezed it into
+  one word per line and spilled past the card's edge; the time now has a line of its own under the step number. A
+  clamped description shows its full text on hover.
+- **"Our environment," not "our network."** A vendor case's attack chain is titled "the vendor, then our environment"
+  and marks *Pivot into our environment*, matching the steps' own "in our environment."
+- **The report's attack chain diagram is readable on a vendor case.** Where a step happened has a header line of its
+  own ("Vendor", "Our environment") instead of being cut to "our …", and a stated date prints like the exact times
+  beside it ("12-04 to 12-06" rather than "2026-12-04 to 12-…"). The report's table keeps the full dates.
+- **`Verify-Install.ps1 -Url`'s WebSocket check no longer fails on a site that offers WebSockets.** It failed with
+  "There is no Runspace available", because the certificate check ran a PowerShell script block on a .NET thread.
 
 ### v1.22.0
 
