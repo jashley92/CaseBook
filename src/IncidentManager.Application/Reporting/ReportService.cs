@@ -657,7 +657,7 @@ public sealed class ReportService
             .Select((x, i) => new DiagramStep(i + 1, x.OccurredAtUtc, x.Tactics.Select(t => t.Tactic).ToList(), x.TechniqueId,
                 d.Text(EntityName(c, x.ActorEntityId)), d.Text(EntityName(c, x.TargetEntityId)),
                 c.Origin == CaseOrigin.ThirdParty ? EventSteps.Where(c, x) == StepEnvironment.Ours : null)
-                { Stated = StepTime.Short(x) })
+                { Stated = StepTime.Compact(x) })
             .ToList();
         // Nothing mapped to ATT&CK means one "Unmapped" lane — the table already says that better.
         return steps.Any(s => s.Tactics.Any(t => t != MitreTactic.Unspecified)) ? _diagrams.AttackChain(steps) : [];

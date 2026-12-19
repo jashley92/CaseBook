@@ -38,6 +38,22 @@ public static class StepTime
         _ => null
     };
 
+    /// <summary>Shorter still, for the report's attack chain diagram, whose exact times print as "03-04 15:37": the
+    /// same month-day form, no year ("03-04", "03-02 to 03-06", "≤ 03-06", "Not stated"); null when exact. The report's
+    /// table gives the full dates.</summary>
+    public static string? Compact(TimelineEntry e)
+    {
+        static string Md(DateTimeOffset t) => t.UtcDateTime.ToString("MM-dd", CultureInfo.InvariantCulture);
+        return e.OccurredPrecision switch
+        {
+            TimePrecision.Day => Md(e.OccurredAtUtc),
+            TimePrecision.Window => $"{Md(e.OccurredAtUtc)} to {Md(e.OccurredUntilUtc ?? e.OccurredAtUtc)}",
+            TimePrecision.OnOrBefore => $"≤ {Md(e.OccurredAtUtc)}",
+            TimePrecision.NotStated => "Not stated",
+            _ => null
+        };
+    }
+
     /// <summary>The step's time as text: the stated wording when approximate, else <paramref name="exact"/> of its time.</summary>
     public static string Text(TimelineEntry e, Func<DateTimeOffset, string> exact) => Stated(e) ?? exact(e.OccurredAtUtc);
 

@@ -52,6 +52,16 @@ public class StepTimingTests
     }
 
     [Fact]
+    public void The_diagram_form_drops_the_year_like_its_exact_times()
+    {
+        var c = NewCase();
+        StepTime.Compact(Step(c, "a", Mar4, new StepTiming(TimePrecision.Day))).Should().Be("03-04");
+        StepTime.Compact(Step(c, "b", Mar4, new StepTiming(TimePrecision.OnOrBefore))).Should().Be("≤ 03-04");
+        StepTime.Compact(Step(c, "c", Mar4, new StepTiming(TimePrecision.NotStated))).Should().Be("Not stated");
+        StepTime.Compact(Step(c, "d", Mar4)).Should().BeNull();
+    }
+
+    [Fact]
     public void A_window_needs_a_later_last_date()
     {
         var c = NewCase();
@@ -59,6 +69,7 @@ public class StepTimingTests
         s.OccurredUntilUtc.Should().Be(new DateTimeOffset(2026, 3, 6, 12, 0, 0, TimeSpan.Zero));
         StepTime.Stated(s).Should().Be("Between 2026-03-04 and 2026-03-06");
         StepTime.Short(s).Should().Be("2026-03-04 to 03-06");
+        StepTime.Compact(s).Should().Be("03-04 to 03-06");
 
         var bad = () => Step(c, "x", Mar4, new StepTiming(TimePrecision.Window, Mar4));
         bad.Should().Throw<ArgumentException>().WithMessage("*after its first*");
