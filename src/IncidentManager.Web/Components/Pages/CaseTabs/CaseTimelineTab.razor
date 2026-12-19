@@ -342,7 +342,7 @@
                     </div>
                     <p class="small text-muted mb-2 im-composer-hint">
                         @(_evtOurs
-                            ? "What the attacker did in our network after pivoting from the vendor. The first step here is the pivot: its actor can be the vendor-side host and its target ours."
+                            ? "What the attacker did in our environment after pivoting from the vendor. The first step here is the pivot: its actor can be the vendor-side host and its target ours."
                             : "What the attacker did in the vendor's environment, as the vendor reported it.")
                         It counts in the case's techniques, the report's attack chain and ATT&amp;CK coverage@(_evtOurs ? " (as ours)" : " (marked as at a vendor)").
                     </p>
@@ -589,13 +589,20 @@
                         var pivot = IsPivot(tlChain[i - 1], step);
                         <div class="killchain-arrow @(pivot ? "killchain-pivot" : "")" aria-hidden="@Ui.Aria(!pivot)">
                             <span class="bi bi-arrow-right" aria-hidden="true"></span>
-                            @if (pivot) { <span class="killchain-pivot-label">Pivot into our network</span> }
+                            @if (pivot) { <span class="killchain-pivot-label">Pivot into our environment</span> }
                         </div>
                     }
+                    var where = IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step);
                     <div class="killchain-node" style="--tl-color:@Ui.TacticColor(PrimaryTactic(step))">
+                        @* The head is number, glyph and (on a vendor case) the where badge; the stamp gets a line of its
+                           own under it, so every card lines up the same whatever the stamp's length. *@
                         <div class="killchain-node-head">
                             <span class="killchain-idx">@(i + 1)</span>
                             <span class="bi @Ui.TacticGlyph(PrimaryTactic(step))" aria-hidden="true"></span>
+                            @if (where is not null)
+                            {
+                                <span class="im-badge im-b-neutral killchain-where">@where</span>
+                            }
                             @if (IncidentManager.Application.Cases.StepTime.Stated(step) is { } stated)
                             {
                                 <span class="killchain-time tl-approx" title="@stated">@IncidentManager.Application.Cases.StepTime.Short(step)</span>
@@ -603,10 +610,6 @@
                             else
                             {
                                 <time class="killchain-time" title="@TimeDisp.Long(step.OccurredAtUtc)">@TimeDisp.Short(step.OccurredAtUtc)</time>
-                            }
-                            @if (IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step) is { } where)
-                            {
-                                <span class="im-badge im-b-neutral killchain-where">@where</span>
                             }
                         </div>
                         <div class="killchain-tactics">
@@ -633,7 +636,7 @@
                                 }
                             </div>
                         }
-                        <div class="killchain-desc md-body">@((MarkupString)Inline(step.Description))</div>
+                        <div class="killchain-desc md-body" title="@Md.ToPlainText(step.Description)">@((MarkupString)Inline(step.Description))</div>
                     </div>
                 }
             </div>
@@ -1411,7 +1414,7 @@ else
 
     private string ChainTitle(List<TimelineEntry> chain) =>
         !IsThirdParty ? "Attack chain"
-        : chain.Any(x => x.Environment == StepEnvironment.Ours) ? "Attack chain: the vendor, then our network"
+        : chain.Any(x => x.Environment == StepEnvironment.Ours) ? "Attack chain: the vendor, then our environment"
         : "Attack chain at the vendor";
 
     // FR-23: the Disclosure timeline (third-party) uses a scoped milestone set, not the generic IR list. The

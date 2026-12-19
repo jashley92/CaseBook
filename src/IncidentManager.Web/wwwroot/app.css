@@ -1845,7 +1845,13 @@ summary { min-height: 1.5rem; }
 .killchain-pivot { display: flex; flex-direction: column; align-items: center; gap: .15rem; color: var(--im-danger);
     border-left: 2px dashed var(--im-danger); border-right: 2px dashed var(--im-danger); padding: 0 .5rem; }
 .killchain-pivot-label { font-size: var(--im-text-xs); font-weight: 600; white-space: nowrap; }
-.killchain-where { margin-left: auto; font-size: var(--im-text-xs); }
+/* The stamp stays whole and the head wraps, rather than the where badge squeezing the stamp into one word per line
+   and spilling past the card's edge. The head's first line is number, glyph and the where badge (ellipsised if the
+   card is too narrow); the stamp takes the full line under it, left-aligned, on every card. */
+.killchain-node-head { flex-wrap: wrap; row-gap: 0.25rem; }
+.killchain-node-head .killchain-time { flex-basis: 100%; margin-left: 0; white-space: nowrap; }
+.killchain-where { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: var(--im-text-xs); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
 
 /* ============================================================================
    Command palette + keyboard-first layer (U-22 / U-14 light chords)
