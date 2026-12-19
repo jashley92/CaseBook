@@ -592,16 +592,13 @@
                             @if (pivot) { <span class="killchain-pivot-label">Pivot into our environment</span> }
                         </div>
                     }
-                    var where = IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step);
                     <div class="killchain-node" style="--tl-color:@Ui.TacticColor(PrimaryTactic(step))">
-                        @* The head is number, glyph and (on a vendor case) the where badge; the stamp gets a line of its
-                           own under it, so every card lines up the same whatever the stamp's length. *@
                         <div class="killchain-node-head">
                             <span class="killchain-idx">@(i + 1)</span>
                             <span class="bi @Ui.TacticGlyph(PrimaryTactic(step))" aria-hidden="true"></span>
-                            @if (where is not null)
+                            @if (IncidentManager.Application.Cases.EventSteps.WhereLabel(Case, step) is { } where)
                             {
-                                <span class="im-badge im-b-neutral killchain-where">@where</span>
+                                <span class="im-badge im-b-neutral im-ellipsis killchain-where">@where</span>
                             }
                             @if (IncidentManager.Application.Cases.StepTime.Stated(step) is { } stated)
                             {
@@ -636,7 +633,7 @@
                                 }
                             </div>
                         }
-                        <div class="killchain-desc md-body" title="@Md.ToPlainText(step.Description)">@((MarkupString)Inline(step.Description))</div>
+                        <div class="killchain-desc md-body" title="@Plain(step.Description)">@((MarkupString)Inline(step.Description))</div>
                     </div>
                 }
             </div>
@@ -1155,19 +1152,30 @@ else
     // BUG-258: each entry's Markdown is rendered once per text, not on every render. The tab re-renders on every
     // keystroke in a composer (oninput) and on the workspace's 30-second tick, and a long imported record (up to 1,000
     // entries) was re-parsed each time, for every viewer. Keyed by the text, so an edit renders afresh.
-    private readonly Dictionary<(Guid CaseId, bool Inline, string Text), string> _rendered = new();
+    private readonly Dictionary<(Guid CaseId, RenderAs As, string Text), string> _rendered = new();
 
-    private string Html(string? text) => Rendered(text, inline: false);
-    private string Inline(string? text) => Rendered(text, inline: true);
+    private enum RenderAs { Html, Inline, Plain }
 
-    private string Rendered(string? text, bool inline)
+    private string Html(string? text) => Rendered(text, RenderAs.Html);
+    private string Inline(string? text) => Rendered(text, RenderAs.Inline);
+    /// <summary>One line of plain text, for a tooltip over a clamped description.</summary>
+    private string Plain(string? text) => Rendered(text, RenderAs.Plain);
+
+    private string Rendered(string? text, RenderAs mode)
     {
-        if (string.IsNullOrEmpty(text)) return inline ? Md.ToInlineHtml(text, CaseId) : Md.ToHtml(text, CaseId);
-        var key = (CaseId, inline, text);
+        if (string.IsNullOrEmpty(text)) return Render(text, mode);
+        var key = (CaseId, mode, text);
         if (_rendered.TryGetValue(key, out var html)) return html;
         if (_rendered.Count > 5000) _rendered.Clear();   // edits leave old texts behind; start over now and then
-        return _rendered[key] = inline ? Md.ToInlineHtml(text, CaseId) : Md.ToHtml(text, CaseId);
+        return _rendered[key] = Render(text, mode);
     }
+
+    private string Render(string? text, RenderAs mode) => mode switch
+    {
+        RenderAs.Inline => Md.ToInlineHtml(text, CaseId),
+        RenderAs.Plain => IncidentManager.Application.Content.MarkdownService.PlainLine(text),
+        _ => Md.ToHtml(text, CaseId)
+    };
 
     [Parameter, EditorRequired] public Case Case { get; set; } = null!;
     [Parameter, EditorRequired] public Guid CaseId { get; set; }

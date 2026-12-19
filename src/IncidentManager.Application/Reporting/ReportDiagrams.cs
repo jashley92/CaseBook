@@ -3,13 +3,17 @@ using IncidentManager.Domain.Enums;
 namespace IncidentManager.Application.Reporting;
 
 /// <summary>PROD-46: one attack-chain step as the diagram needs it (values already defanged when reports defang).</summary>
-/// <param name="InOurEnvironment">On a third-party case, true for a step after the attacker pivoted into our network,
-/// false for one at the vendor; null on an internal case.</param>
+/// <param name="InOurEnvironment">On a third-party case, true for a step after the attacker pivoted into our
+/// environment, false for one at the vendor; null on an internal case. Drives the tint and the pivot line.</param>
 public sealed record DiagramStep(int Order, DateTimeOffset OccurredAtUtc, IReadOnlyList<MitreTactic> Tactics,
     string? TechniqueId, string Actor, string Target, bool? InOurEnvironment = null)
 {
-    /// <summary>ST-02: the time in short form when it isn't exact ("2026-03-04", "Not stated"); null when exact.</summary>
+    /// <summary>ST-02: the time in short form when it isn't exact ("03-04", "Not stated"); null when exact.</summary>
     public string? Stated { get; init; }
+
+    /// <summary>Where the step happened, as the report's table words it ("Vendor", "Our environment"); null on an
+    /// internal case.</summary>
+    public string? Where { get; init; }
 }
 
 /// <summary>PROD-46: one entity in the relationship picture; X/Y are the analyst's saved graph layout, if any.</summary>

@@ -1804,10 +1804,13 @@ summary { min-height: 1.5rem; }
     border-radius: var(--im-radius);
     background: var(--bs-body-bg);
 }
+/* The head's first line is number, glyph and the where badge; the stamp takes the full line under it, left-aligned,
+   whole. (Sharing one line, the badge squeezed the stamp into one word per line and spilled past the card's edge.) */
 .killchain-node-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.25rem 0.4rem;
     color: var(--tl-color, #6c757d);
 }
 .killchain-idx {
@@ -1823,7 +1826,8 @@ summary { min-height: 1.5rem; }
     font-weight: 700;
     flex: none;
 }
-.killchain-time { margin-left: auto; font-size: var(--im-text-xs); color: var(--bs-secondary-color); }
+.killchain-time { flex-basis: 100%; white-space: nowrap; font-size: var(--im-text-xs); color: var(--bs-secondary-color); }
+.killchain-where { margin-left: auto; font-size: var(--im-text-xs); }
 .killchain-tactics { display: flex; flex-wrap: wrap; gap: 0.2rem; }
 .killchain-attrib { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; font-size: var(--im-text-xs); }
 .killchain-desc {
@@ -1841,17 +1845,10 @@ summary { min-height: 1.5rem; }
     font-size: var(--im-text-lg);
     padding: 0 0.35rem;
 }
-/* A third-party case's chain: where the attacker crossed from the vendor into our network. */
+/* A third-party case's chain: where the attacker crossed from the vendor into our environment. */
 .killchain-pivot { display: flex; flex-direction: column; align-items: center; gap: .15rem; color: var(--im-danger);
     border-left: 2px dashed var(--im-danger); border-right: 2px dashed var(--im-danger); padding: 0 .5rem; }
 .killchain-pivot-label { font-size: var(--im-text-xs); font-weight: 600; white-space: nowrap; }
-/* The stamp stays whole and the head wraps, rather than the where badge squeezing the stamp into one word per line
-   and spilling past the card's edge. The head's first line is number, glyph and the where badge (ellipsised if the
-   card is too narrow); the stamp takes the full line under it, left-aligned, on every card. */
-.killchain-node-head { flex-wrap: wrap; row-gap: 0.25rem; }
-.killchain-node-head .killchain-time { flex-basis: 100%; margin-left: 0; white-space: nowrap; }
-.killchain-where { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: var(--im-text-xs); white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; }
 
 /* ============================================================================
    Command palette + keyboard-first layer (U-22 / U-14 light chords)
