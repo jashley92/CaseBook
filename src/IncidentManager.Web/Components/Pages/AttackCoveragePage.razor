@@ -66,7 +66,7 @@
             {
                 var col = _data.Tactics.FirstOrDefault(t => t.Tactic == tac);
                 <div class="atkh-col @(col is null ? "atkh-col-none" : "")" role="listitem" style="--tac:@Ui.TacticColor(tac)">
-                    <div class="atkh-colhead" title="@Ui.TacticId(tac)">
+                    <div class="atkh-colhead" title="@($"{Ui.TacticId(tac)} {Ui.Label(tac)}")">
                         <span class="bi @Ui.TacticGlyph(tac)" aria-hidden="true"></span>
                         <span class="atkh-colname">@Ui.Label(tac)</span>
                         <span class="atkh-colcount" title="Cases touching this tactic">@(col?.CaseCount ?? 0)</span>

@@ -3550,7 +3550,8 @@ a.im-find-quote:hover { text-decoration: underline; }
    ("Syste|m", "Create|d", "VirusTo|tal"). A column of long unbroken values (an audit trail's What changed, where at
    1440px the integrity trail ran 190px past the edge) opts in with im-cell-long and gives up its width first. */
 .im-main .table td { overflow-wrap: break-word; }
-.im-main .table td.im-cell-long { overflow-wrap: anywhere; }
+/* Code inside too: Bootstrap gives code its own break-word, which would keep a path whole (Integrity's key status). */
+.im-main .table td.im-cell-long, .im-main .table td.im-cell-long code { overflow-wrap: anywhere; }
 .btn.py-0 { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; }
 /* A box that scrolls sideways is the containing block for what is absolutely placed inside it (the visually-hidden
    header words, say); otherwise those escape the scroll and widen the whole page. */

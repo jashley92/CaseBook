@@ -171,8 +171,9 @@ public static class AuditChangeDetail
         {
             if (!IsMeaningful(key)) continue;
             var enumType = EnumTypeFor(entry.EntityType, key);
-            var from = before.TryGetValue(key, out var b) ? Format(b, enumType, resolveRef) : "—";
-            var to = after.TryGetValue(key, out var a) ? Format(a, enumType, resolveRef) : "—";
+            var kept = (entry.EntityType, key) == ("Case", nameof(Case.ReportedJurisdictions));
+            var from = before.TryGetValue(key, out var b) ? (kept ? FormatKept(b) : Format(b, enumType, resolveRef)) : "—";
+            var to = after.TryGetValue(key, out var a) ? (kept ? FormatKept(a) : Format(a, enumType, resolveRef)) : "—";
             if (from == to) continue; // unchanged (e.g. a field re-serialised but not actually moved)
             changes.Add(new FieldChange(Label(key), from, to));
         }
@@ -200,6 +201,22 @@ public static class AuditChangeDetail
             _ => value.GetRawText(),
         };
     }
+
+    // A case's kept jurisdictions are stored as "NY,US;ClaimsData,SocialSecurityNumber": the codes, then the data
+    // elements the case had when reported. Read as "NY, US (data: Claims data, Social Security number)" instead.
+    private static string FormatKept(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } s) return Format(value);
+        var codes = Case.KeptJurisdictions(s) ?? [];
+        var where = codes.Count == 0 ? "none" : string.Join(", ", codes);
+        return Case.KeptElementKeys(s) is { Count: > 0 } keys
+            ? $"{where} (data: {string.Join(", ", keys.Select(ElementLabel))})"
+            : where;
+    }
+
+    // A data element's default name; one an administrator added since reads from its key.
+    private static string ElementLabel(string key) =>
+        IncidentManager.Application.Admin.DataElementCatalog.Defaults.FirstOrDefault(d => d.Key == key)?.Label ?? Humanize(key);
 
     // A stored string value, made legible: first a resolver hit (an entity id → its IOC label, a user id →
     // a display name), then an ISO timestamp → a readable UTC form, else the raw string. The resolver is
