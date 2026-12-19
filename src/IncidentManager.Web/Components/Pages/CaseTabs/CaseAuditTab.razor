@@ -70,8 +70,8 @@ else
                                 <div class="small text-muted" title="@a.EntityLabel">@Trunc(a.EntityLabel!, 40)</div>
                             }
                         </td>
-                        <td class="small">@ChangeCell(a)</td>
-                        <td class="small">@(string.IsNullOrWhiteSpace(a.Reason) ? "" : a.Reason)</td>
+                        <td class="small im-cell-long">@ChangeCell(a)</td>
+                        <td class="small im-cell-long">@(string.IsNullOrWhiteSpace(a.Reason) ? "" : a.Reason)</td>
                     </tr>
                     @if (open)
                     {

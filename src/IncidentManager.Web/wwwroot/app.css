@@ -3545,9 +3545,12 @@ a.im-find-quote:hover { text-decoration: underline; }
 .im-c-table-wrap { min-width: 0; }
 /* WCAG 2.5.8: a button with its padding taken off (py-0, a table row's Edit or Remove) is still 24px tall; its height
    came from the line alone, 23px with the CI runner's fonts. Centred, so the words stay in the middle. */
-/* A long unbroken value in a table cell (a path, a hash, an address in What changed) breaks rather than widening the
-   table past the page, at every width: at 1440px the integrity trail's What changed ran 190px past the edge. */
-.im-main .table td { overflow-wrap: anywhere; }
+/* A long unbroken value in a table cell (a path, a hash, an address) breaks rather than widening the table past the page.
+   break-word, not anywhere: anywhere also lets the table shrink any column to one letter, so short labels broke mid-word
+   ("Syste|m", "Create|d", "VirusTo|tal"). A column of long unbroken values (an audit trail's What changed, where at
+   1440px the integrity trail ran 190px past the edge) opts in with im-cell-long and gives up its width first. */
+.im-main .table td { overflow-wrap: break-word; }
+.im-main .table td.im-cell-long { overflow-wrap: anywhere; }
 .btn.py-0 { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; }
 /* A box that scrolls sideways is the containing block for what is absolutely placed inside it (the visually-hidden
    header words, say); otherwise those escape the scroll and widen the whole page. */
