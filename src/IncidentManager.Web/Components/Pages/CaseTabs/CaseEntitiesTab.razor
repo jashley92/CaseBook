@@ -384,7 +384,8 @@ else
                                 <td><input class="form-check-input" type="checkbox" aria-label="Select @Ui.Label(e.Type) @(e.Label ?? e.Value)"
                                            checked="@_picked.Contains(e.Id)" @onchange="ev => Pick(e.Id, e.Disposition, (bool)(ev.Value ?? false))" /></td>
                             }
-                            <td class="text-nowrap">@Ui.EntityGlyph(e.Type) @Ui.Label(e.Type)</td>
+                            @* The type may take two lines ("IP / address") so the table fits beside the case panel; the glyph keeps to the first word. *@
+                            <td>@Ui.EntityGlyph(e.Type)&nbsp;@Ui.Label(e.Type)</td>
                             <td class="im-entity-valuecell"><code class="small im-entity-value">@ValueWithBreaks(e)</code>
                                 @if (!string.IsNullOrWhiteSpace(e.Description)) { <br /><small class="text-muted">@e.Description</small> }
                                 @if (_overlaps.TryGetValue(e.Id, out var alsoIn) && alsoIn.Count > 0)
