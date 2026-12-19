@@ -11,6 +11,7 @@ namespace IncidentManager.Application.Cases;
 public static class StepTime
 {
     private static string D(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string Md(DateTimeOffset t) => t.UtcDateTime.ToString("MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>The stated time of an approximate step ("2026-03-04 · time not stated", "Between … and …",
     /// "On or before …", "Time not stated"); null when the time is exact.</summary>
@@ -28,31 +29,25 @@ public static class StepTime
 
     /// <summary>A compact form for tight places (chain nodes, pick lists): "2026-03-04", "2026-03-02 to 03-06",
     /// "≤ 2026-03-06", "Not stated"; null when exact.</summary>
-    public static string? Short(TimelineEntry e) => e.OccurredPrecision switch
-    {
-        TimePrecision.Day => D(e.OccurredAtUtc),
-        TimePrecision.Window => $"{D(e.OccurredAtUtc)} to {(e.OccurredUntilUtc ?? e.OccurredAtUtc).UtcDateTime.ToString(
-            (e.OccurredUntilUtc ?? e.OccurredAtUtc).Year == e.OccurredAtUtc.Year ? "MM-dd" : "yyyy-MM-dd", CultureInfo.InvariantCulture)}",
-        TimePrecision.OnOrBefore => $"≤ {D(e.OccurredAtUtc)}",
-        TimePrecision.NotStated => "Not stated",
-        _ => null
-    };
+    public static string? Short(TimelineEntry e) =>
+        Brief(e, D, (from, until) => until.Year == from.Year ? Md(until) : D(until));
 
     /// <summary>Shorter still, for the report's attack chain diagram, whose exact times print as "03-04 15:37": the
     /// same month-day form, no year ("03-04", "03-02 to 03-06", "≤ 03-06", "Not stated"); null when exact. The report's
     /// table gives the full dates.</summary>
-    public static string? Compact(TimelineEntry e)
+    public static string? Compact(TimelineEntry e) => Brief(e, Md, (_, until) => Md(until));
+
+    /// <summary>The one wording of <see cref="Short"/> and <see cref="Compact"/>; they differ only in how a date prints
+    /// (<paramref name="date"/>) and a window's last date (<paramref name="windowEnd"/>, given its first).</summary>
+    private static string? Brief(TimelineEntry e, Func<DateTimeOffset, string> date,
+        Func<DateTimeOffset, DateTimeOffset, string> windowEnd) => e.OccurredPrecision switch
     {
-        static string Md(DateTimeOffset t) => t.UtcDateTime.ToString("MM-dd", CultureInfo.InvariantCulture);
-        return e.OccurredPrecision switch
-        {
-            TimePrecision.Day => Md(e.OccurredAtUtc),
-            TimePrecision.Window => $"{Md(e.OccurredAtUtc)} to {Md(e.OccurredUntilUtc ?? e.OccurredAtUtc)}",
-            TimePrecision.OnOrBefore => $"≤ {Md(e.OccurredAtUtc)}",
-            TimePrecision.NotStated => "Not stated",
-            _ => null
-        };
-    }
+        TimePrecision.Day => date(e.OccurredAtUtc),
+        TimePrecision.Window => $"{date(e.OccurredAtUtc)} to {windowEnd(e.OccurredAtUtc, e.OccurredUntilUtc ?? e.OccurredAtUtc)}",
+        TimePrecision.OnOrBefore => $"≤ {date(e.OccurredAtUtc)}",
+        TimePrecision.NotStated => "Not stated",
+        _ => null
+    };
 
     /// <summary>The step's time as text: the stated wording when approximate, else <paramref name="exact"/> of its time.</summary>
     public static string Text(TimelineEntry e, Func<DateTimeOffset, string> exact) => Stated(e) ?? exact(e.OccurredAtUtc);

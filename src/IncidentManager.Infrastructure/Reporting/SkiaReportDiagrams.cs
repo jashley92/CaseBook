@@ -49,9 +49,10 @@ public sealed class SkiaReportDiagrams : IReportDiagrams
         // Sized for print: 1000 units become 17 cm, so 14-unit text prints at about 8.5 pt.
         const float labelW = 180f, laneH = 76f, pad = 8f;
         // A third-party case's headers take a second line for where the step happened: on one line with the number
-        // and time, a column cut it to "our …".
-        var withWhere = steps.Any(s => s.InOurEnvironment is not null);
+        // and time, a column cut it to "Our …".
+        var withWhere = steps.Any(s => s.Where is not null);
         var top = withWhere ? 56f : 38f;
+        var headY = withWhere ? top - 28 : top - 12;
         var height = top + lanes.Count * laneH + 10f;
         var colW = Math.Min(260f, (Width - labelW - 16f) / Math.Max(steps.Length, 1));
 
@@ -80,7 +81,7 @@ public sealed class SkiaReportDiagrams : IReportDiagrams
             {
                 var s = steps[i];
                 var x = labelW + i * colW;
-                // A third-party case's steps in our network sit on a light red tint, so the crossing reads at a glance.
+                // A third-party case's steps in our environment sit on a light red tint, so the crossing reads at a glance.
                 if (s.InOurEnvironment == true)
                 {
                     using var ours = Fill("#dc3545", alpha: 16);
@@ -88,11 +89,10 @@ public sealed class SkiaReportDiagrams : IReportDiagrams
                 }
                 using var muted = Fill("#6c757d");
                 var stepHead = $"#{s.Order} · {s.Stated ?? s.OccurredAtUtc.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)}";
-                var where = s.InOurEnvironment switch { true => "our environment", false => "vendor", null => null };
-                canvas.DrawText(Fit(stepHead, colW - 4, small), x + colW / 2, withWhere ? top - 28 : top - 12, SKTextAlign.Center, small, muted);
-                if (where is not null)
+                canvas.DrawText(Fit(stepHead, colW - 4, small), x + colW / 2, headY, SKTextAlign.Center, small, muted);
+                if (s.Where is { } where)
                     canvas.DrawText(Fit(where, colW - 4, small), x + colW / 2, top - 12, SKTextAlign.Center, small, muted);
-                // The pivot: where a third-party case's chain crosses from the vendor into our network.
+                // The pivot: where a third-party case's chain crosses from the vendor into our environment.
                 if (i > 0 && steps[i - 1].InOurEnvironment == false && s.InOurEnvironment == true)
                 {
                     using var pivot = Stroke("#dc3545", 1.6f);

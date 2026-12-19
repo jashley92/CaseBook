@@ -42,4 +42,10 @@ public static class EventSteps
     public static string? WhereLabel(Case c, TimelineEntry e) =>
         c.Origin != CaseOrigin.ThirdParty ? null
         : Where(c, e) switch { StepEnvironment.Vendor => "at the vendor", StepEnvironment.Ours => "in our environment", _ => null };
+
+    /// <summary>"Vendor" / "Our environment", the report's short form (its table's Where column and its diagram's
+    /// headers), for a third-party case's attack step; null otherwise.</summary>
+    public static string? WhereShort(Case c, TimelineEntry e) =>
+        c.Origin != CaseOrigin.ThirdParty ? null
+        : Where(c, e) switch { StepEnvironment.Vendor => "Vendor", StepEnvironment.Ours => "Our environment", _ => null };
 }
