@@ -382,4 +382,70 @@ public sealed class AccessBlockSessionTests
         Administers(stripped).Should().BeFalse();
         stripped.FindFirstValue(ClaimTypes.PrimarySid).Should().Be(BlockBench.PatSid, "who they are stays");
     }
+
+    // The dev server's failure: a session signed in with Windows outlives the request that signed it in, whose token is
+    // then disposed, and the re-check after a block threw on the identity's name instead of cutting the session.
+    [Fact]
+    public async Task An_open_windows_session_is_cut_and_let_back_in_after_its_sign_in_request_ends()
+    {
+        using var b = new BlockBench();
+        var identity = new WindowsLikeSignIn(BlockBench.SignIn(groups: BlockBench.AdminGroupSid));
+        var signedIn = await new RoleClaimsTransformer(b.Directory, sids: NoNames(), blocks: b.Directory)
+            .TransformAsync(new ClaimsPrincipal(identity));
+        identity.EndRequest();
+        using var provider = Session(b, signedIn, NoNames());
+        Holds(provider).Should().BeTrue();
+
+        // By name only (no AD), so only the name can say it's this person.
+        var block = await b.Service().BlockAsync(BlockBench.Pat, "why", confirmed: true);
+        block.WindowsSid.Should().BeNull();
+        await Waits.Until(() => !Holds(provider), what: "the session to lose its permissions");
+
+        await b.Service().LiftAsync(block.Id);
+        await Waits.Until(() => Holds(provider), what: "the session to get them back");
+        Holds(provider).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_sign_ins_claims_are_kept_for_after_its_request_ends()
+    {
+        var kept = new WindowsLikeSignIn(BlockBench.SignIn());
+        CurrentUser.KeepClaims(new ClaimsPrincipal(kept));
+        kept.EndRequest();
+        CurrentUser.IdOf(new ClaimsPrincipal(kept)).Should().Be(BlockBench.Pat);
+        CurrentUser.SidOf(new ClaimsPrincipal(kept)).Should().Be(BlockBench.PatSid);
+        kept.IsAuthenticated.Should().BeTrue();
+    }
+}
+
+/// <summary>Stands in for a <see cref="System.Security.Principal.WindowsIdentity"/> (Windows-only, so not usable on
+/// CI) once its request has ended and its token is disposed: <c>Name</c> asks the token every time, and the claims and
+/// <c>IsAuthenticated</c> answer only if something read them while it was valid.</summary>
+internal sealed class WindowsLikeSignIn(ClaimsPrincipal signedIn) : ClaimsIdentity((ClaimsIdentity)signedIn.Identity!)
+{
+    private bool _ended, _read, _authRead;
+
+    public void EndRequest() => _ended = true;
+
+    public override bool IsAuthenticated
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_ended && !_authRead, this);
+            _authRead = true;
+            return base.IsAuthenticated;
+        }
+    }
+
+    public override string? Name => _ended ? throw new ObjectDisposedException("SafeAccessTokenHandle") : base.Name;
+
+    public override IEnumerable<Claim> Claims
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_ended && !_read, this);
+            _read = true;
+            return base.Claims;
+        }
+    }
 }
