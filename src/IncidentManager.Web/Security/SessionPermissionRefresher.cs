@@ -95,11 +95,19 @@ public sealed class SessionPermissionRefresher
     private ClaimsPrincipal WithGrants(ClaimsPrincipal principal, IEnumerable<string> roles, IEnumerable<string> permNames) =>
         Rebuilt(principal, c => c.Type != AppClaimTypes.Permission && !IsAppRoleClaim(c), roles, permNames);
 
+    /// <summary>A plain copy of <paramref name="identity"/>, with the claims <paramref name="keep"/> keeps (each re-owned
+    /// by the copy), its authentication type, name and role claim types and label: nothing in it reads from outside.</summary>
+    internal static ClaimsIdentity Copied(ClaimsIdentity identity, Func<Claim, bool>? keep = null) =>
+        new(keep is null ? identity.Claims : identity.Claims.Where(keep), identity.AuthenticationType, identity.NameClaimType, identity.RoleClaimType)
+        {
+            Label = identity.Label,
+        };
+
     private static ClaimsPrincipal Rebuilt(ClaimsPrincipal principal, Func<Claim, bool> keep, IEnumerable<string> roles, IEnumerable<string> permNames)
     {
         var identities = principal.Identities
             .Where(i => i.IsAuthenticated)
-            .Select(i => new ClaimsIdentity(i.Claims.Where(keep).Select(c => c.Clone()), i.AuthenticationType, i.NameClaimType, i.RoleClaimType))
+            .Select(i => Copied(i, keep))
             .ToList();
         var granted = new ClaimsIdentity { Label = RoleClaimsTransformer.GrantsLabel };
         foreach (var r in roles) granted.AddClaim(new Claim(ClaimTypes.Role, r));
