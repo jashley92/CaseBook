@@ -334,6 +334,7 @@ public sealed class AccessBlockSessionTests
 
         await b.Service().LiftAsync(block.Id);
         await Waits.Until(() => Holds(provider), what: "the session to get them back");
+        Holds(provider).Should().BeTrue();
     }
 
     private static PermissionRevalidatingAuthStateProvider Session(BlockBench b, ClaimsPrincipal signedIn, SidNames sids)

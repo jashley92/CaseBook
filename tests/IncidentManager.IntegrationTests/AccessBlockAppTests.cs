@@ -158,10 +158,6 @@ public sealed class AccessBlockAppTests : IDisposable
         });
     }
 
-    private static async Task RunWithin(Func<Task> test)
-    {
-        var run = test();
-        if (await Task.WhenAny(run, Task.Delay(Waits.Hang)) != run) throw new TimeoutException("the app didn't answer in time (a deadlock?)");
-        await run;
-    }
+    // WaitAsync throws TimeoutException past the limit, and stops its timer once the test ends.
+    private static Task RunWithin(Func<Task> test) => test().WaitAsync(Waits.Hang);
 }
