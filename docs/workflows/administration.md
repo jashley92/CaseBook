@@ -96,6 +96,43 @@ with `{0}` where the value goes.
 
 ![Roles](../screenshots/roles-access.png)
 
+## Blocking one person (S-25)
+
+When someone must lose access **now** (walked out, a compromised account), block them: **Roles & access > Blocked
+people** (type `DOMAIN\name`), or **Block from CaseBook** on their offboarding page (Known users > their name). Give a
+reason, which goes in the audit trail, and optionally how long. It takes effect at once, whatever their AD groups grant:
+every open page goes to the ordinary no-access page within seconds, and every request after that is refused. Nothing
+tells them they were blocked. **Lift** lets them back in with whatever their groups grant.
+
+Disabling the AD account alone isn't immediate: Windows keeps accepting a sign-in it has already made for about 20
+minutes. CaseBook checks the AD accounts of the people using it every two minutes (`Blocking:DirectoryCheckMinutes`)
+and blocks one that's disabled, expired or deleted, then lifts that block by itself when the account is enabled again.
+It never lifts an administrator's block. If AD doesn't answer, or says many people are disabled at once (three or more,
+and over a quarter of those checked), it blocks nobody and logs a warning: block them here if it's right.
+
+- You can't block yourself. A name CaseBook has never seen is checked in AD first, and asks before blocking, since a
+  typo would block nobody.
+- API tokens aren't blocked: revoke the person's on their offboarding page.
+- SIEM 5407 (blocked) and 5408 (let back in).
+
+### When no administrator can get in
+
+If every administrator is blocked (one blocked the rest), lift a block in SQL; CaseBook reads it within 30 seconds:
+
+```sql
+UPDATE AccessBlocks SET LiftedAtUtc = SYSDATETIMEOFFSET(), LiftedBy = 'dba'
+WHERE UserId = 'DOMAIN\name' AND LiftedAtUtc IS NULL;
+```
+
+To block someone from SQL (CaseBook unreachable for administrators, say), insert a row:
+
+```sql
+INSERT INTO AccessBlocks (Id, UserId, DisplayName, Reason, Origin, BlockedAtUtc, BlockedBy)
+VALUES (NEWID(), 'DOMAIN\name', 'DOMAIN\name', 'Why', 0, SYSDATETIMEOFFSET(), 'dba');
+```
+
+A change made in SQL has no audit-trail entry of its own; record why in your change log.
+
 ## Access review (CAP-15)
 
 Below the roles and mappings, **Access review** shows who can see across cases (roles granting all cases or restricted

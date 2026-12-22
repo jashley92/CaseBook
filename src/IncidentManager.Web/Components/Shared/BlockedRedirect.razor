@@ -1,0 +1,30 @@
+@* S-25 (ADR 0020): an open page whose person is blocked goes to the ordinary no-access page, loaded afresh and drawn
+   without a circuit, before their connection is dropped (OpenConnections.Grace); nothing on it says they were blocked.
+   It listens for the session's re-check (PermissionRevalidatingAuthStateProvider re-derives at once on a block), so it
+   reaches every page, gated or not. Renders nothing. *@
+@using IncidentManager.Application.Abstractions
+@using Microsoft.AspNetCore.Components.Authorization
+@implements IDisposable
+@inject ICurrentUser CurrentUser
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Nav
+
+@code {
+    protected override void OnInitialized() => AuthState.AuthenticationStateChanged += OnChanged;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) LeaveIfBlocked();
+    }
+
+    private void OnChanged(Task<AuthenticationState> state) => _ = InvokeAsync(LeaveIfBlocked);
+
+    private void LeaveIfBlocked()
+    {
+        if (!RendererInfo.IsInteractive || !CurrentUser.IsBlocked) return;
+        var here = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+        Nav.NavigateTo("access-denied?from=" + Uri.EscapeDataString(here.Split('?')[0]), forceLoad: true);
+    }
+
+    public void Dispose() => AuthState.AuthenticationStateChanged -= OnChanged;
+}

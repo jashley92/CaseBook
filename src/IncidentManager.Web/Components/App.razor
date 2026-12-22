@@ -2,6 +2,7 @@
 @using IncidentManager.Application.Preferences
 @inject IConfiguration Config
 @inject UserDisplayPreferenceService DisplayPrefsSvc
+@inject IncidentManager.Application.Abstractions.IAccessBlocks Blocks
 <!DOCTYPE html>
 @* The signed-in user's saved display preferences go on the root element, so the right theme, sidebar and density
    paint first time on any workstation. theme-init.js sees data-prefs="server", uses these and refreshes the
@@ -34,11 +35,11 @@
     <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
     <link rel="icon" type="image/svg+xml" href="@(BrandPalette.FaviconDataUri(Config["Branding:AccentColor"], Config["Branding:InkColor"]) ?? "favicon.svg")" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <HeadOutlet @rendermode="InteractiveServer" />
+    <HeadOutlet @rendermode="_renderMode" />
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveServer" />
+    <Routes @rendermode="_renderMode" />
 
     @* Blazor Server circuit-disconnect UI (U-10). Static host markup (not a component) so it stays
        in the DOM and styled even while the render circuit is frozen. The framework toggles
@@ -103,8 +104,16 @@
 @code {
     private DisplayPrefs? _prefs;
 
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    // S-25: someone blocked reaches only the no-access page, drawn here without a circuit: the circuit's connection is
+    // refused them (BlockedAccessMiddleware), and an interactive page would say it couldn't reach the server.
+    private IComponentRenderMode? _renderMode;
+
     protected override async Task OnInitializedAsync()
     {
+        _renderMode = HttpContext is { } http && IncidentManager.Web.Security.AccessBlockChecks.On(Blocks, http.User) is not null
+            ? null : RenderMode.InteractiveServer;
         // Never let a preference lookup stop the page rendering: the browser's remembered values stand in.
         try { _prefs = await DisplayPrefsSvc.GetMineAsync(); }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException) { _prefs = null; }

@@ -128,6 +128,8 @@ ids/labels/actions — never case content, affected-individual PII, or before/af
 | 5404 | Admin | API token created or revoked |
 | 5405 | Admin | **Reference data changed** (CAP-06). Action `ReferenceDataCreated`, `ReferenceDataChanged` or `ReferenceDataDeleted`; target type is the kind (`StageGate`, `DataElement`, `DeadlineRule`, `CaseTemplate`, `CaseOutcome`, `TaxonomyLabel`, `TaxonomyOrder`, `ReportProfile`, `ReportTemplate`, `EmailTemplate`, `ConfigurationBundle`, and from CAP-36 `Team`: a team added, changed, retired or restored, or "(members)" when only who is in it changed), target id the row's id, detail its name (an archive or restore says so in brackets). Warning for a stage gate, a deadline rule or any delete; else Info |
 | 5406 | Admin | **Undelivered alert marked handled** (BUG-713): an administrator cleared a breach-escalation, integrity-alarm or evidence-check alarm email that was given up after its retries. Warning. Target id is the kind; detail the case number, when it has one. Also in the audit trail |
+| 5407 | Authorization | **Person blocked** (S-25, ADR 0020): an administrator blocked someone from CaseBook, or CaseBook did for a disabled, expired or missing AD account. Warning. Target id is the person's id; detail `origin=Manual` or `origin=Directory`, and `until=` for a block that expires. The reason is in the audit trail |
+| 5408 | Authorization | **Person let back in** (S-25): a block ended. Warning. Target id is the person's id; detail `how=lifted`, `how=expired` or `how=enabled` (their AD account is enabled again) |
 | 5501 | Governance | Legal hold placed |
 | 5502 | Governance | Legal hold released |
 | 5503 | Governance | Case escalated to Breach |

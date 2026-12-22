@@ -18,6 +18,8 @@ public partial class CacheReloadOrderingTests
     // Reload sites that store without an order, by class and method, with why that's safe. Each must still be found.
     private static readonly Dictionary<string, string> Reviewed = new(StringComparer.Ordinal)
     {
+        ["RoleDirectory.Enforce"] = "S-25: adds one block just committed to the current snapshot under _reload, and keeps it in _enforced with the " +
+            "number of the last load begun, so a load that started before it (and didn't read it) keeps it, and only a later load drops it",
         ["EmailSender.DrainHeldAsync"] = "stores drain bookkeeping (next due, failure count, the held-since-empty flag) under _gate; the queue itself is the HeldEmails table, read fresh on each pass, so no older read of it is ever published",
         ["UserDirectory.TouchAsync"] = "stores the entry it has just saved (the caller's values) under _swap, and records it in _touched with a number on " +
             "Invalidate's order taken after the save; an Invalidate whose read began earlier puts that entry back over its older read (BUG-656)",
@@ -143,6 +145,10 @@ public partial class CacheReloadOrderingTests
                             sites.Add(new Site(file, $"{otherKey} (stores {string.Join(", ", shared)} beside {site.Key}'s order)", false));
                         else if (!otherStores.Except(stored).Any(f => Regex.IsMatch(siteBody, $@"(?<![\w.]){Regex.Escape(f)}\b", RegexOptions.None, TimeSpan.FromSeconds(1))))
                             sites.Add(new Site(file, $"{site.Key} (doesn't take back what {otherKey} stores in {string.Join(", ", shared)})", false));
+                        // Reviewed, and the ordered reload takes back what it records: listed as the reviewed site it is, so
+                        // its review isn't taken for a stale one.
+                        else if (!sites.Any(x => x.Key == otherKey))
+                            sites.Add(new Site(file, otherKey, false));
                     }
                 }
             }

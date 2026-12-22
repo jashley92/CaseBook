@@ -179,6 +179,31 @@ public static class SecurityEvents
         Actor = actor, ActorUpn = actorUpn, TargetType = "AlertDelivery", TargetId = kind, Detail = caseNumber
     };
 
+    /// <summary>S-25: a person blocked from CaseBook (<paramref name="origin"/> Manual: by an administrator; Directory: for
+    /// a disabled, expired or missing AD account). Target is the person's id. The reason stays in the audit trail.</summary>
+    public static SecurityEvent UserBlocked(string userId, string origin, DateTimeOffset? expiresAtUtc, string actor, string? actorUpn) => new()
+    {
+        EventId = SecurityEventIds.UserBlocked,
+        Category = "Authorization",
+        Action = "UserBlocked",
+        Outcome = SecurityOutcome.Success,
+        Severity = SecuritySeverity.Warning,
+        Actor = actor, ActorUpn = actorUpn, TargetType = "User", TargetId = userId,
+        Detail = $"origin={origin}" + (expiresAtUtc is { } until ? $" until={until.UtcDateTime:yyyy-MM-ddTHH:mmZ}" : ""),
+    };
+
+    /// <summary>S-25: a block on a person ended. <paramref name="how"/> is lifted, expired or enabled (their AD account
+    /// is enabled again). Letting someone back in widens access, so it's a Warning like the block.</summary>
+    public static SecurityEvent UserUnblocked(string userId, string how, string actor, string? actorUpn) => new()
+    {
+        EventId = SecurityEventIds.UserUnblocked,
+        Category = "Authorization",
+        Action = "UserUnblocked",
+        Outcome = SecurityOutcome.Success,
+        Severity = SecuritySeverity.Warning,
+        Actor = actor, ActorUpn = actorUpn, TargetType = "User", TargetId = userId, Detail = $"how={how}",
+    };
+
     public static SecurityEvent SettingChanged(string key, string actor, string? actorUpn) => new()
     {
         EventId = SecurityEventIds.SettingChanged,

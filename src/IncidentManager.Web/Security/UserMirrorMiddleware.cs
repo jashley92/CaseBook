@@ -16,7 +16,7 @@ public sealed class UserMirrorMiddleware
 
     public UserMirrorMiddleware(RequestDelegate next) => _next = next;
 
-    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, IRoleDirectory roleDirectory)
+    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, IRoleDirectory roleDirectory, IAccessBlocks? blocks = null)
     {
         var principal = context.User;
         if (principal.Identity?.IsAuthenticated == true)
@@ -28,7 +28,8 @@ public sealed class UserMirrorMiddleware
             // BUG-708: not from a request whose groups weren't all named in time. Its roles are short (fail closed for the
             // request), and stored they'd stand for the person's roles until the next touch, 30 minutes on: the calendar feed
             // and the recipient fallback read them. Skipped, the next whole answer writes the row.
-            if (!string.IsNullOrWhiteSpace(userId) && !RoleClaimsTransformer.GroupsIncomplete(principal))
+            // S-25: nor from someone blocked, who holds no role for now: what's recorded of them stays.
+            if (!string.IsNullOrWhiteSpace(userId) && !RoleClaimsTransformer.GroupsIncomplete(principal) && blocks.On(principal) is null)
             {
                 // Store the real display name (AD lookup for DOMAIN\sam), not the domain-qualified logon.
                 // BUG-565: bounded, and awaited so a slow domain controller doesn't hold the request's thread.

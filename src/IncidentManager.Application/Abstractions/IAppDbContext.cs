@@ -67,6 +67,7 @@ public interface IAppDbContext : IDisposable, IAsyncDisposable
     DbSet<AppSetting> AppSettings { get; }
     DbSet<Role> Roles { get; }
     DbSet<AdGroupRoleMapping> RoleMappings { get; }
+    DbSet<AccessBlock> AccessBlocks { get; }   // S-25
 
     /// <summary>
     /// An optional analyst-supplied reason for the change about to be saved (why an IOC or timeline

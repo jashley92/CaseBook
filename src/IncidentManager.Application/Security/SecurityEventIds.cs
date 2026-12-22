@@ -43,6 +43,8 @@ public static class SecurityEventIds
     public const int ApiTokenChanged = 5404; // an API token was created or revoked (PROD-34)
     public const int ReferenceDataChanged = 5405; // CAP-06: a gate, data element, deadline rule, template, outcome, taxonomy label, report profile or Word/email template; CAP-36: a team
     public const int UndeliveredAlertHandled = 5406; // BUG-713: an undelivered breach/integrity alert email marked handled by an administrator
+    public const int UserBlocked = 5407;   // S-25: a person blocked from CaseBook, by an administrator or for a disabled AD account
+    public const int UserUnblocked = 5408; // S-25: a block on a person ended: lifted, expired, or their AD account enabled again
 
     // 55xx — Case governance
     public const int LegalHoldPlaced = 5501;

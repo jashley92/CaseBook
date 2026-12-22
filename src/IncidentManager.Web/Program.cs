@@ -39,7 +39,12 @@ builder.Services.AddRazorComponents()
     .AddHubOptions(o => o.MaximumReceiveMessageSize = 128 * 1024);
 // Which transport each circuit uses (Diagnostics, Browser connection): the hub filter reads SignalR's transport feature
 // on the _blazor connection, and a circuit handler keeps it for the circuit and counts it since start-up.
-builder.Services.AddSignalR(o => Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter<IncidentManager.Web.Realtime.CircuitTransportHubFilter>(o));
+builder.Services.AddSignalR(o =>
+{
+    Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter<IncidentManager.Web.Realtime.CircuitTransportHubFilter>(o);
+    // S-25: whose each connection is, to drop a blocked person's (ADR 0020).
+    Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter<IncidentManager.Web.Security.OpenConnections>(o);
+});
 builder.Services.AddSingleton<IncidentManager.Web.Realtime.CircuitTransportHubFilter>();
 builder.Services.AddSingleton<IncidentManager.Web.Realtime.CircuitTransportCounts>();
 builder.Services.AddScoped<IncidentManager.Web.Realtime.CircuitTransportTracker>();
@@ -443,9 +448,25 @@ else
 // S-10: re-derive an open session's roles/permissions from the current role directory every couple of minutes, so
 // removing an AD mapping or editing a role reaches signed-in users without them reconnecting.
 builder.Services.AddSingleton(sp => new SessionPermissionRefresher(
-    () => sp.GetRequiredService<IncidentManager.Application.Abstractions.IRoleDirectory>(), useWindows));
-builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider,
-    PermissionRevalidatingAuthStateProvider>();
+    () => sp.GetRequiredService<IncidentManager.Application.Abstractions.IRoleDirectory>(), useWindows,
+    blocks: sp.GetRequiredService<LateAccessBlocks>()));
+// Resolved late by what the role directory's own load needs (the auth-state provider), or startup deadlocks.
+builder.Services.AddSingleton<LateAccessBlocks>();
+// S-25 (ADR 0020): one person blocked at once: open connections dropped, and who's active for the AD check.
+builder.Services.AddSingleton<OpenConnections>();
+builder.Services.AddSingleton<ActivePeople>();
+builder.Services.AddHostedService<IncidentManager.Web.BackgroundJobs.AccessReloadHostedService>();
+// AD's word on whether the people using CaseBook are still enabled. A dev sign-in has no AD account to ask about.
+builder.Services.Configure<BlockingOptions>(builder.Configuration.GetSection("Blocking"));
+if (useWindows)
+{
+    builder.Services.AddSingleton<IncidentManager.Application.Abstractions.IDirectoryAccounts, DirectoryAccounts>();
+    builder.Services.AddSingleton<DirectoryCheck>();
+    builder.Services.AddHostedService<IncidentManager.Web.BackgroundJobs.DirectoryCheckHostedService>();
+}
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(sp =>
+    new PermissionRevalidatingAuthStateProvider(sp.GetRequiredService<SessionPermissionRefresher>(),
+        sp.GetRequiredService<ILogger<PermissionRevalidatingAuthStateProvider>>(), sp.GetRequiredService<LateAccessBlocks>()));
 
 // --- H-09: health/readiness probes for IIS / load balancer / uptime monitoring ---
 // Two anonymous endpoints (mapped below): /health/live is a bare liveness signal (the process is up and
@@ -687,6 +708,8 @@ app.UseMiddleware<IncidentManager.Web.Ops.RequestTimingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseStaticFiles();
 app.UseAuthentication();
+// S-25: someone blocked gets no further than this, on a page, an endpoint or the circuit's connection.
+app.UseMiddleware<BlockedAccessMiddleware>();
 app.UseMiddleware<UserMirrorMiddleware>();
 app.UseMiddleware<IncidentManager.Web.Security.SignInProtocolMiddleware>();
 app.UseAuthorization();

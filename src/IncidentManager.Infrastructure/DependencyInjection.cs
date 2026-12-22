@@ -128,7 +128,10 @@ public static class DependencyInjection
         services.AddSingleton<Application.Reporting.IReportDiagrams, SkiaReportDiagrams>();   // PROD-46: attack chain + entity graph pictures
         services.AddSingleton<Application.Reporting.IReportTemplateEngine, WordTemplateEngine>();   // PROD-47
         services.AddSingleton<Application.Reporting.IReportTemplateStore, FileReportTemplateStore>();
-        services.AddSingleton<IRoleDirectory, Security.RoleDirectory>();
+        // S-25: one object answers for both, so the access blocks and the roles are always of one load.
+        services.AddSingleton<Security.RoleDirectory>();
+        services.AddSingleton<IRoleDirectory>(sp => sp.GetRequiredService<Security.RoleDirectory>());
+        services.AddSingleton<IAccessBlocks>(sp => sp.GetRequiredService<Security.RoleDirectory>());
         services.AddSingleton<IUserDirectory, Security.UserDirectory>();
         // E-39: signs/validates the per-user agenda calendar (ICS) feed token. Stateless (HMAC over the
         // user id, keyed by Agenda:FeedKey); disabled until the secret is set.

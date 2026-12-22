@@ -72,7 +72,9 @@ inserted while the app is running is ignored silently until the next restart.
 |---|---|
 | Immediately | Anything read per request: SLA targets, deadline settings, labels, access-log scope, time zone, base URL, branding colors, external links, the related-indicator exclusions (`RelatedIndicators:*`, from the next check), email, chat, SIEM transports, reporting options, legal-hold option |
 | Within about 5–10 minutes | Background-job options (jobs re-read them every 5 minutes; the integrity monitor every 10; the executive report hourly) |
-| New sessions only | `Security:IdleTimeoutMinutes` |
+| New sessions only | `Blocking:DirectoryCheck` | S-25 (ADR 0020): with Windows sign-in, ask AD about the people using CaseBook and block a disabled, expired or deleted account until it's enabled again. Server-side only, so an administrator who should be kept out can't turn it off. The manual block (Roles & access) works either way. | `true` | Server | |
+| `Blocking:DirectoryCheckMinutes` | How often each active person's AD account is checked, 1 to 60 minutes; a new arrival is checked at once. | `2` | Server | |
+| `Security:IdleTimeoutMinutes` |
 | **Restart required** | `Auth:Mode`, `Auth:AllowDevSignInOutsideDevelopment`, `Database:*`, `ConnectionStrings:*`, `DataProtection:KeyPath`, `RateLimiting:*`, `Siem:QueueCapacity`, every `Secrets:CyberArk:*` key, all storage paths, `Integrity:SigningKeyPath`/`ExportPath`, every `Integrity:SigningKey:*`, `Integrity:ChainKey:*` and `Storage:Encryption:*` key, `Integrity:RetiredPublicKeysPath`, `Config:TrustedBundleKeys`, `DevAuth:*`, `RoleMapping:*` (first run only, see §3.16) |
 
 ## 2. Startup checks
