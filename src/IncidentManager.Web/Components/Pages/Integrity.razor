@@ -211,8 +211,8 @@ else
                                     <div class="small text-muted" title="@a.EntityLabel">@Trunc(a.EntityLabel!, 40)</div>
                                 }
                             </td>
-                            <td class="small">@a.CaseNumber</td>
-                            <td class="small">@ChangeLine(a)</td>
+                            <td class="small">@if (!string.IsNullOrEmpty(a.CaseNumber)) { <span class="im-casenum" title="@a.CaseNumber">@a.CaseNumber</span> }</td>
+                            <td class="small im-cell-long">@ChangeLine(a)</td>
                             @* BUG-573: a tampered row's hash can be shorter; the page that shows the break mustn't throw on it. *@
                             <td><code class="small">@IncidentManager.Application.Common.ShortHash.Of(a.EntryHash)</code></td>
             </Row>

@@ -13,7 +13,7 @@
     <tbody>
         <tr>
             <th scope="row" style="width:26%">Signing key</th>
-            <td>
+            <td class="im-cell-long">
                 <span class="im-badge im-b-ok">In use</span>
                 <span class="ms-2">@Signer.KeySource</span>
                 <div class="small text-muted">Key id <code>@Signer.KeyId</code>@(Retired.Count > 0 ? $" · {Retired.Count} retired key{(Retired.Count == 1 ? "" : "s")} kept for older seals: " : "")@if (Retired.Count > 0)
@@ -25,7 +25,7 @@
         </tr>
         <tr>
             <th scope="row">Audit chain key</th>
-            <td>
+            <td class="im-cell-long">
                 @if (ChainKeys.CurrentKeyId is { } chainId)
                 {
                     <span class="im-badge im-b-ok">On</span>
@@ -41,7 +41,7 @@
         </tr>
         <tr>
             <th scope="row">Seal copy: SIEM</th>
-            <td>
+            <td class="im-cell-long">
                 @if (SiemOn)
                 {
                     <span class="im-badge im-b-ok">Sent</span>
@@ -56,7 +56,7 @@
         </tr>
         <tr>
             <th scope="row">Seal copy: export folder</th>
-            <td>
+            <td class="im-cell-long">
                 <code class="small">@ExportPath</code>
                 @if (Folder is { } f)
                 {
@@ -83,7 +83,7 @@
             var last = Copies.Snapshot().FirstOrDefault(c => c.Destination == copier.Name);
             <tr>
                 <th scope="row">Seal copy: @copier.Name.ToLowerInvariant()</th>
-                <td>
+                <td class="im-cell-long">
                     @if (last is null)
                     {
                         <span class="im-badge im-b-neutral">Configured</span>

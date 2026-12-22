@@ -56,6 +56,24 @@ public class AuditChangeDetailTests
     }
 
     [Fact]
+    public void Changes_reads_kept_jurisdictions_as_codes_and_data_elements()
+    {
+        var entry = new AuditLogEntry
+        {
+            Action = AuditAction.Update,
+            EntityType = "Case",
+            BeforeJson = """{"ReportedJurisdictions":"NY"}""",
+            AfterJson = """{"ReportedJurisdictions":"NY,US;ClaimsData,SocialSecurityNumber,CustomThing"}""",
+        };
+
+        var changes = AuditChangeDetail.Changes(entry);
+        changes.Should().ContainSingle();
+        // The stored form is "codes;element keys". Built-in elements read by their names, an added one from its key.
+        changes[0].Should().Be(new AuditChangeDetail.FieldChange("Reported jurisdictions", "NY",
+            "NY, US (data: Claims data, Social Security number, Custom thing)"));
+    }
+
+    [Fact]
     public void Changes_omits_suppressed_and_unchanged_fields()
     {
         var entry = new AuditLogEntry
