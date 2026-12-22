@@ -245,6 +245,40 @@ first with `casebook-keytool export`.
 
 ## Notes
 
+### v1.24.0
+
+**One migration**, `AccessBlocks`: a new table, nothing existing changes. Its rows are audited but not row-hashed, so a
+block written or lifted straight in SQL isn't reported as tampering. The DBA schema script carries the same change.
+Two new settings, both server-side only: `Blocking:DirectoryCheck` (on) and `Blocking:DirectoryCheckMinutes` (2, from 1
+to 60). Two new SIEM events: 5407 *Person blocked* and 5408 *Person let back in* (Authorization, Warning). With Windows
+sign-in, the app pool account must be able to read users' `userAccountControl` and `accountExpires` in AD, which domain
+users can by default.
+
+**New:**
+
+- **Block one person at once.** *Roles & access → Blocked people*, and a person's offboarding page, block someone from
+  CaseBook whatever their AD groups grant, with a reason and, if you like, an end date. It takes effect at once: every
+  page they have open goes to the no-access page within seconds, and nothing they do gets in until it's lifted. Their AD
+  account isn't changed, and their API tokens aren't blocked (revoke those on the offboarding page). An administrator
+  can't block themselves (ADR 0020).
+- **A disabled AD account is shut out within minutes.** Windows keeps accepting a sign-in it has already made for a
+  while after the account is disabled. CaseBook now asks AD every `Blocking:DirectoryCheckMinutes` about the people
+  using it, blocks anyone whose account is disabled, expired or gone, and lets them back in once it's enabled again.
+  Only a clear answer from AD acts: an account missing from AD needs two checks, a locked account or an expired password
+  does nothing, and many people disabled at once is held back as a likely fault and logged.
+- **When no administrator can get in**, a block can be lifted, or added, in SQL; CaseBook reads it within 30 seconds.
+  *Administration* in the workflow docs has the statements.
+
+**Fixes:**
+
+- **Table columns no longer break short words mid-word** ("Syste|m", "Create|d", "VirusTo|tal") in the audit trails, a
+  case's entities and Stage gates on a phone. A long unbroken value still breaks where it would overflow; the audit
+  trails' *What changed* and *Reason*, and Integrity's *Keys and seal copies*, break anywhere as before, so they still
+  fit. The integrity trail's case number keeps to one line, with the full number on hover.
+- **Kept jurisdictions in the audit trail read as words**: "NY, US (data: Claims data, Medical / health information,
+  Social Security number)" rather than the stored `NY,US;ClaimsData,...`.
+- **An ATT&CK tactic header's tooltip names the tactic** ("TA0042 Resource Development"), not just its id.
+
 ### v1.23.0
 
 **No migrations, and no new settings.** The DBA schema script is unchanged. Sites on v1.21.0 or later upgrade with
