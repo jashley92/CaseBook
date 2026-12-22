@@ -33,7 +33,7 @@ public sealed class DirectoryCheckTests : IDisposable
             .AddSingleton<ISecurityEventSink>(_b.Siem)
             .AddScoped<AccessBlockUpkeep>()
             .BuildServiceProvider();
-        _check = new(_b.Ad, _scopes.GetRequiredService<IServiceScopeFactory>(), new Options(new BlockingOptions()), _b.Clock, _log.For<DirectoryCheck>());
+        _check = new(_b.Ad, _scopes.GetRequiredService<IServiceScopeFactory>(), new TestOptionsMonitor<BlockingOptions>(new BlockingOptions()), _b.Clock, _log.For<DirectoryCheck>());
     }
 
     public void Dispose()
@@ -177,13 +177,6 @@ public sealed class DirectoryCheckTests : IDisposable
         }, TimeSpan.FromMilliseconds(100));
         (await slow.LookAsync(BlockBench.Pat)).State.Should().Be(AccountState.NoAnswer);
         release.Set();
-    }
-
-    private sealed class Options(BlockingOptions value) : IOptionsMonitor<BlockingOptions>
-    {
-        public BlockingOptions CurrentValue => value;
-        public BlockingOptions Get(string? name) => value;
-        public IDisposable? OnChange(Action<BlockingOptions, string?> listener) => null;
     }
 
     private sealed class BrokenOptions : IOptionsMonitor<BlockingOptions>

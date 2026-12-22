@@ -256,6 +256,7 @@ public sealed class AccessBlockServiceTests
         b.Directory.On(BlockBench.SignIn()).Should().NotBeNull("the break-glass: a row written in SQL");
 
         var restarted = new RoleDirectory(b.Services.GetRequiredService<IServiceScopeFactory>(), clock: b.Clock);
+        restarted.Invalidate();   // as startup does
         restarted.On(BlockBench.SignIn()).Should().NotBeNull();
     }
 

@@ -39,8 +39,9 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
         _scopes = scopes;
         _logger = logger ?? NullLogger<RoleDirectory>.Instance;
         _clock = clock;
-        // Schema not present yet on a first run (pre-migration): resolve nothing until the startup reload after migrating.
-        TryLoad(out _);
+        // Nothing is read here. On a first run the schema isn't there until the startup migration, which reloads this
+        // (Program.cs); and S-25: a load from here would build a DbContext whose audit interceptor needs the current user,
+        // whose auth-state provider needs the access blocks, which are this object still being built.
     }
 
     /// <inheritdoc />
@@ -58,6 +59,11 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
         _logger.LogCritical(error, "The role directory couldn't reload from the database: role and AD-group mapping " +
             "changes aren't in effect yet, and permissions still follow the previous ones. Retrying every {Seconds} s.",
             RetryEvery.TotalSeconds);
+        StartRetry();
+    }
+
+    private void StartRetry()
+    {
         lock (_reload) _retry ??= new Timer(_ => Retry(), null, RetryEvery, RetryEvery);
     }
 
@@ -72,7 +78,7 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
         if (TryLoad(out var error)) return;
         _logger.LogWarning(error, "Couldn't reload the roles, mappings and access blocks: those in memory stay in force. " +
             "Retrying every {Seconds} s.", RetryEvery.TotalSeconds);
-        lock (_reload) _retry ??= new Timer(_ => Retry(), null, RetryEvery, RetryEvery);
+        StartRetry();
     }
 
     private void Retry()

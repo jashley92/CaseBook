@@ -16,7 +16,7 @@ public sealed class UserMirrorMiddleware
 
     public UserMirrorMiddleware(RequestDelegate next) => _next = next;
 
-    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, IRoleDirectory roleDirectory, IAccessBlocks? blocks = null)
+    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, IRoleDirectory roleDirectory, IAccessBlocks blocks)
     {
         var principal = context.User;
         if (principal.Identity?.IsAuthenticated == true)

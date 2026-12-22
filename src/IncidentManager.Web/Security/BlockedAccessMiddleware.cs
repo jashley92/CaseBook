@@ -12,14 +12,14 @@ namespace IncidentManager.Web.Security;
 /// them they were blocked. Runs just after authentication; it also notes who's active, for the check of their AD
 /// accounts (<see cref="DirectoryCheck"/>).
 /// </summary>
-public sealed class BlockedAccessMiddleware(RequestDelegate next, IAccessBlocks blocks, ActivePeople active, OpenConnections connections,
-    IServiceScopeFactory scopes, ILogger<BlockedAccessMiddleware> log)
+public sealed class BlockedAccessMiddleware(RequestDelegate next, IAccessBlocks blocks, OpenConnections connections,
+    IServiceScopeFactory scopes, ILogger<BlockedAccessMiddleware> log, ActivePeople? active = null)
 {
     private readonly ConcurrentDictionary<Guid, bool> _learning = new();
 
     public Task InvokeAsync(HttpContext context)
     {
-        active.Seen(context.User);
+        active?.Seen(context.User);   // only with Windows sign-in, where the AD check reads it
         if (blocks.On(context.User) is not { } block) return next(context);
         if (block.WindowsSid is null && CurrentUser.SidOf(context.User) is { } sid) Learn(block.Id, sid);
 

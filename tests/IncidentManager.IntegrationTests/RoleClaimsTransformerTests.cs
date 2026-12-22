@@ -122,9 +122,9 @@ public sealed class RoleClaimsTransformerTests
 
         var mirror = new MirrorSpy();
         var middleware = new UserMirrorMiddleware(_ => Task.CompletedTask);
-        await middleware.InvokeAsync(new Microsoft.AspNetCore.Http.DefaultHttpContext { User = partial }, mirror, new Directory());
+        await middleware.InvokeAsync(new Microsoft.AspNetCore.Http.DefaultHttpContext { User = partial }, mirror, new Directory(), new NoBlocks());
         mirror.Touched.Should().BeEmpty("a short role list from a slow directory isn't stored as the person's roles");
-        await middleware.InvokeAsync(new Microsoft.AspNetCore.Http.DefaultHttpContext { User = whole }, mirror, new Directory());
+        await middleware.InvokeAsync(new Microsoft.AspNetCore.Http.DefaultHttpContext { User = whole }, mirror, new Directory(), new NoBlocks());
         mirror.Touched.Should().Equal(["Manager"]);
     }
 }

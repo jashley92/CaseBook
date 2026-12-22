@@ -31,14 +31,19 @@ public sealed class AccessReloadHostedService(IServiceScopeFactory scopes, RoleD
 
     internal async Task PassAsync(CancellationToken ct)
     {
-        try
+        // Nearly always nobody is blocked, and then nothing can expire. A row written in SQL meanwhile is read below,
+        // and closed at the next pass if it's already past its end.
+        if (directory.Any)
         {
-            await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<AccessBlockUpkeep>().CloseExpiredAsync(ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            log.LogDebug(ex, "Couldn't close the expired access blocks; they no longer apply, and it's tried again shortly");
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AccessBlockUpkeep>().CloseExpiredAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                log.LogDebug(ex, "Couldn't close the expired access blocks; they no longer apply, and it's tried again shortly");
+            }
         }
         directory.Refresh();
     }

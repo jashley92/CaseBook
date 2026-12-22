@@ -29,26 +29,3 @@ public static class AccessBlockChecks
             : blocks.Find(CurrentUser.IdOf(principal), CurrentUser.SidOf(principal));
 }
 
-/// <summary>
-/// S-25: the access blocks, resolved on first use. The role directory that holds them loads itself through a DbContext
-/// whose audit interceptor needs the current user, whose auth-state provider needs these: taken eagerly there, the
-/// container deadlocks at startup (as S-14 found for the role directory itself).
-/// </summary>
-public sealed class LateAccessBlocks(IServiceProvider services) : IAccessBlocks
-{
-    private IAccessBlocks? _blocks;
-    private IAccessBlocks Blocks => _blocks ??= services.GetRequiredService<IAccessBlocks>();
-
-    public bool Any => Blocks.Any;
-    public AccessBlock? Find(string? userId, string? windowsSid) => Blocks.Find(userId, windowsSid);
-    public void Enforce(AccessBlock block) => Blocks.Enforce(block);
-    public void Reload() => Blocks.Reload();
-
-    public event Action? Changed
-    {
-        add => Blocks.Changed += value;
-        // Nothing can be subscribed before the first use, and resolving here could be within the directory's own load
-        // (a scope it made being disposed).
-        remove { if (_blocks is { } blocks) blocks.Changed -= value; }
-    }
-}

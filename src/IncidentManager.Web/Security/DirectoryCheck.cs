@@ -82,6 +82,7 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
         await using var scope = scopes.CreateAsyncScope();
         var upkeep = scope.ServiceProvider.GetRequiredService<AccessBlockUpkeep>();
         var inForce = scope.ServiceProvider.GetRequiredService<IAccessBlocks>();
+        ForgetOld();
         var blocked = await upkeep.FromDirectoryAsync(ct);
         var asked = people.Where(IsAccount).Concat(everyone ? blocked.Select(b => new Person(b.UserId, b.WindowsSid)) : [])
             .DistinctBy(KeyOf, StringComparer.OrdinalIgnoreCase).ToList();
@@ -147,14 +148,18 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
         };
     }
 
+    // Once a check, not once a person: answers older than a whole check say nothing now.
+    private void ForgetOld()
+    {
+        var since = clock.UtcNow - Recent;
+        lock (_lock)
+            foreach (var old in _latest.Where(v => v.Value.At <= since).Select(v => v.Key).ToList()) _latest.Remove(old);
+    }
+
     private void Note(Person who, Outcome outcome)
     {
         var now = clock.UtcNow;
-        lock (_lock)
-        {
-            foreach (var old in _latest.Where(v => v.Value.At <= now - Recent).Select(v => v.Key).ToList()) _latest.Remove(old);
-            _latest[KeyOf(who)] = (who.UserId, now, outcome);
-        }
+        lock (_lock) _latest[KeyOf(who)] = (who.UserId, now, outcome);
     }
 
     // Counted over a while, not one check: people arrive one by one, and a fault would block them one by one.

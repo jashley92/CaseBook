@@ -449,12 +449,9 @@ else
 // removing an AD mapping or editing a role reaches signed-in users without them reconnecting.
 builder.Services.AddSingleton(sp => new SessionPermissionRefresher(
     () => sp.GetRequiredService<IncidentManager.Application.Abstractions.IRoleDirectory>(), useWindows,
-    blocks: sp.GetRequiredService<LateAccessBlocks>()));
-// Resolved late by what the role directory's own load needs (the auth-state provider), or startup deadlocks.
-builder.Services.AddSingleton<LateAccessBlocks>();
+    blocks: sp.GetRequiredService<IncidentManager.Application.Abstractions.IAccessBlocks>()));
 // S-25 (ADR 0020): one person blocked at once: open connections dropped, and who's active for the AD check.
 builder.Services.AddSingleton<OpenConnections>();
-builder.Services.AddSingleton<ActivePeople>();
 builder.Services.AddHostedService<IncidentManager.Web.BackgroundJobs.AccessReloadHostedService>();
 // AD's word on whether the people using CaseBook are still enabled. A dev sign-in has no AD account to ask about.
 builder.Services.Configure<BlockingOptions>(builder.Configuration.GetSection("Blocking"));
@@ -462,11 +459,11 @@ if (useWindows)
 {
     builder.Services.AddSingleton<IncidentManager.Application.Abstractions.IDirectoryAccounts, DirectoryAccounts>();
     builder.Services.AddSingleton<DirectoryCheck>();
+    builder.Services.AddSingleton<ActivePeople>();   // who to ask about; nobody reads it without the check
     builder.Services.AddHostedService<IncidentManager.Web.BackgroundJobs.DirectoryCheckHostedService>();
 }
-builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(sp =>
-    new PermissionRevalidatingAuthStateProvider(sp.GetRequiredService<SessionPermissionRefresher>(),
-        sp.GetRequiredService<ILogger<PermissionRevalidatingAuthStateProvider>>(), sp.GetRequiredService<LateAccessBlocks>()));
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider,
+    PermissionRevalidatingAuthStateProvider>();
 
 // --- H-09: health/readiness probes for IIS / load balancer / uptime monitoring ---
 // Two anonymous endpoints (mapped below): /health/live is a bare liveness signal (the process is up and
