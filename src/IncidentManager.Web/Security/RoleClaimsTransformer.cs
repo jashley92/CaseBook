@@ -37,8 +37,6 @@ public sealed class RoleClaimsTransformer : IClaimsTransformation
         // identity each time; the grants are made once.
         if (principal.Identity?.IsAuthenticated != true || principal.Identities.Any(i => i.Label == GrantsLabel))
             return principal;
-        // S-25: while a Windows sign-in's token is still valid (see KeepClaims).
-        CurrentUser.KeepClaims(principal);
         // S-25: someone blocked is granted nothing, and before AD is asked anything.
         if (_blocks.On(principal) is not null)
             return principal;

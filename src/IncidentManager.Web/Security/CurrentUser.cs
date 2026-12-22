@@ -68,20 +68,7 @@ public sealed class CurrentUser : ICurrentUser
     public static string? IdOf(ClaimsPrincipal principal) =>
         principal.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? principal.FindFirstValue(ClaimTypes.Upn)
-        ?? NameOf(principal);
-
-    /// <summary>A principal's name, from its claims rather than a Windows identity's token (see <see cref="KeepClaims"/>).</summary>
-    public static string? NameOf(ClaimsPrincipal principal) =>
-        principal.Identity is ClaimsIdentity identity ? identity.FindFirst(identity.NameClaimType)?.Value : null;
-
-    /// <summary>S-25: reads each identity's claims while the sign-in is live. A Windows identity's token is disposed when
-    /// the request that signed it in ends, while a circuit keeps using the principal: its <c>Name</c> asks the token every
-    /// time and throws, while its claims and <c>IsAuthenticated</c>, read from the token on first use, answer only if
-    /// something read them before. Everything a circuit asks of the principal must come from those.</summary>
-    public static void KeepClaims(ClaimsPrincipal principal)
-    {
-        foreach (var identity in principal.Identities) _ = identity.IsAuthenticated && identity.Claims.Any();
-    }
+        ?? principal.Identity?.Name;
 
     /// <summary>S-25: the account's own SID on a Windows sign-in; null on any other.</summary>
     public static string? SidOf(ClaimsPrincipal principal) => principal.FindFirstValue(ClaimTypes.PrimarySid);
@@ -94,7 +81,7 @@ public sealed class CurrentUser : ICurrentUser
 
     // Windows auth only exposes DOMAIN\sam as the name; resolve the real AD display name (cached),
     // degrading to the bare username so the UI never shows the domain. Dev auth already sets a real name.
-    public string DisplayName => WindowsNames.Friendly(NameOf(Principal)) ?? UserId;
+    public string DisplayName => WindowsNames.Friendly(Principal.Identity?.Name) ?? UserId;
 
     public string? UserPrincipalName => Principal.FindFirstValue(ClaimTypes.Upn);
 

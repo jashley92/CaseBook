@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using IncidentManager.Application.Abstractions;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
@@ -11,6 +12,10 @@ namespace IncidentManager.Web.Security;
 /// follow — someone whose access is removed loses it within minutes instead of whenever they next reconnect, and
 /// someone granted access gets it without reloading.
 /// <para>S-25: it doesn't wait for the tick when the person is blocked or let back in (<see cref="IAccessBlocks.Changed"/>).</para>
+/// <para>It keeps the circuit's principal free of the Windows sign-in's token (<see cref="Detached"/>): the host hands it
+/// the connection's WindowsPrincipal, whose name and claims are read from a logon token that's disposed when that
+/// connection's request ends, while the circuit lives on. Then the block check on the page and in this re-check failed
+/// with "Cannot access a disposed object ... SafeAccessTokenHandle".</para>
 /// </summary>
 public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticationStateProvider, IDisposable
 {
@@ -37,14 +42,47 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
         AuthenticationStateChanged += OnChanged;
     }
 
-    // The host sets the circuit's initial state once; start re-checking from then. Our own publishes also raise the
-    // event, which the flags ignore.
+    // The host sets the circuit's state (again on a reconnect); it's detached from the sign-in's token at once, and
+    // re-checked from the first. Our own publishes also raise the event, which the flag ignores.
     private void OnChanged(Task<AuthenticationState> state)
     {
-        if (_looping || _publishing) return;
+        if (_publishing) return;
+        _ = DetachAsync(state);
+        if (_looping) return;
         _looping = true;
         if (_blocks is not null) _blocks.Changed += OnBlocksChanged;
         _ = LoopAsync(_stop.Token);
+    }
+
+    // Read while the connection that brought it is still open, so its token is still good.
+    private async Task DetachAsync(Task<AuthenticationState> state)
+    {
+        try
+        {
+            var user = (await state).User;
+            if (user.Identities.All(i => i.GetType() == typeof(ClaimsIdentity))) return;   // nothing to read from outside itself
+            Publish(Detached(user));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Couldn't copy the session's sign-in; it keeps the one its connection gave it");
+        }
+    }
+
+    /// <summary><paramref name="user"/> as plain claims identities, each with its claims, authentication type, name and
+    /// role claim types and label: the same sign-in, with nothing left to read from a WindowsIdentity's token. Not
+    /// WindowsIdentity.Clone, which duplicates the token (a handle per circuit).</summary>
+    public static ClaimsPrincipal Detached(ClaimsPrincipal user) =>
+        new(user.Identities.Select(i => new ClaimsIdentity(i.Claims.Select(c => c.Clone()), i.AuthenticationType, i.NameClaimType, i.RoleClaimType)
+        {
+            Label = i.Label,
+        }));
+
+    private void Publish(ClaimsPrincipal user)
+    {
+        _publishing = true;
+        try { SetAuthenticationState(Task.FromResult(new AuthenticationState(user))); }
+        finally { _publishing = false; }
     }
 
     private void OnBlocksChanged() => _ = RecheckBlockAsync();
@@ -91,9 +129,7 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
             _wasBlocked = _blocks.On(state.User) is not null;
             if (await _refresher.RefreshAsync(state.User) is not { } updated) return false;
 
-            _publishing = true;
-            try { SetAuthenticationState(Task.FromResult(new AuthenticationState(updated))); }
-            finally { _publishing = false; }
+            Publish(updated);
             _log.LogInformation("Refreshed CaseBook permissions for an open session of {User}", updated.Identity?.Name);
             return true;
         }

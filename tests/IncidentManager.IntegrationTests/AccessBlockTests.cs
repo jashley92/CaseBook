@@ -383,17 +383,15 @@ public sealed class AccessBlockSessionTests
         stripped.FindFirstValue(ClaimTypes.PrimarySid).Should().Be(BlockBench.PatSid, "who they are stays");
     }
 
-    // The dev server's failure: a session signed in with Windows outlives the request that signed it in, whose token is
-    // then disposed, and the re-check after a block threw on the identity's name instead of cutting the session.
+    // The dev server's failure: a session signed in with Windows outlives the request that brought its sign-in, whose
+    // token is then disposed, and the re-check after a block threw on the identity's name instead of cutting the session.
     [Fact]
-    public async Task An_open_windows_session_is_cut_and_let_back_in_after_its_sign_in_request_ends()
+    public async Task An_open_windows_session_is_cut_and_let_back_in_after_its_connection_ends()
     {
         using var b = new BlockBench();
         var identity = new WindowsLikeSignIn(BlockBench.SignIn(groups: BlockBench.AdminGroupSid));
-        var signedIn = await new RoleClaimsTransformer(b.Directory, sids: NoNames(), blocks: b.Directory)
-            .TransformAsync(new ClaimsPrincipal(identity));
+        using var provider = Session(b, await SignInAsync(b, identity), NoNames());
         identity.EndRequest();
-        using var provider = Session(b, signedIn, NoNames());
         Holds(provider).Should().BeTrue();
 
         // By name only (no AD), so only the name can say it's this person.
@@ -407,15 +405,29 @@ public sealed class AccessBlockSessionTests
     }
 
     [Fact]
-    public void A_sign_ins_claims_are_kept_for_after_its_request_ends()
+    public async Task A_sessions_sign_in_is_copied_off_its_connection()
     {
-        var kept = new WindowsLikeSignIn(BlockBench.SignIn());
-        CurrentUser.KeepClaims(new ClaimsPrincipal(kept));
-        kept.EndRequest();
-        CurrentUser.IdOf(new ClaimsPrincipal(kept)).Should().Be(BlockBench.Pat);
-        CurrentUser.SidOf(new ClaimsPrincipal(kept)).Should().Be(BlockBench.PatSid);
-        kept.IsAuthenticated.Should().BeTrue();
+        using var b = new BlockBench();
+        var identity = new WindowsLikeSignIn(BlockBench.SignIn(groups: BlockBench.AdminGroupSid));
+        using var provider = Session(b, await SignInAsync(b, identity), NoNames());
+        await Waits.Until(() => Detached(provider), what: "the session to copy its sign-in off the connection");
+        identity.EndRequest();
+
+        var user = (await provider.GetAuthenticationStateAsync()).User;
+        user.Identity!.IsAuthenticated.Should().BeTrue();
+        user.Identity.AuthenticationType.Should().Be("Negotiate");
+        CurrentUser.IdOf(user).Should().Be(BlockBench.Pat);
+        CurrentUser.SidOf(user).Should().Be(BlockBench.PatSid);
+        user.Identities.Should().ContainSingle(i => !i.IsAuthenticated && i.Label != null && i.HasClaim(AppClaimTypes.Permission, nameof(Permission.Administer)),
+            "the grants stay apart from the sign-in, labelled as they were");
+        (await provider.RevalidateAsync()).Should().BeFalse("the re-check reads the copy, and nothing changed");
     }
+
+    private static Task<ClaimsPrincipal> SignInAsync(BlockBench b, ClaimsIdentity identity) =>
+        new RoleClaimsTransformer(b.Directory, sids: NoNames(), blocks: b.Directory).TransformAsync(new ClaimsPrincipal(identity));
+
+    private static bool Detached(PermissionRevalidatingAuthStateProvider session) =>
+        session.GetAuthenticationStateAsync().GetAwaiter().GetResult().User.Identities.All(i => i.GetType() == typeof(ClaimsIdentity));
 }
 
 /// <summary>Stands in for a <see cref="System.Security.Principal.WindowsIdentity"/> (Windows-only, so not usable on
