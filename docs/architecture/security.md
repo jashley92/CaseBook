@@ -96,6 +96,14 @@ counts nowhere else. A refused API GET keeps its 401 or 403; it isn't redirected
 - **Permissions refresh while signed in.** Every 2 minutes each circuit re-derives roles and permissions from
   the current role directory, so editing a role or removing an AD mapping takes effect without the user
   reconnecting. AD group *membership* changes need a new Windows logon.
+- **Blocking one person** (S-25, [ADR 0020](../decisions/0020-one-person-can-be-blocked.md)). An administrator blocks
+  someone under Roles & access or on their offboarding page, and CaseBook blocks a disabled or expired AD account by
+  itself (`Blocking:DirectoryCheck`). A block is held in memory with the role mappings and checked before AD is asked
+  anything: at sign-in (`RoleClaimsTransformer`), on every request (`BlockedAccessMiddleware`, a 403 to the ordinary
+  no-access page, drawn without a circuit), on every `ICurrentUser` permission check, and in open sessions, which are
+  re-derived at once and whose connection `OpenConnections` drops two seconds later. Matched by the account's SID when
+  both sides know it, else by `DOMAIN\sam`. API tokens aren't blocked; revoke them. Audited; SIEM 5407 and 5408.
+  Without it, disabling the AD account takes about 20 minutes to reach CaseBook, as Windows caches the sign-in.
 - **Idle lock** (`Security:IdleTimeoutMinutes`, default 15): after inactivity, a 60-second warning, then the
   circuit is torn down and the user lands on `/session-expired`. With Windows auth, *Resume* signs them straight
   back in; it's a screen lock, not a credential check. It returns to the page the tab locked on, kept in that tab's

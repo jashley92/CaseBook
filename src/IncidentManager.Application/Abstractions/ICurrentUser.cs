@@ -27,4 +27,11 @@ public interface ICurrentUser
 
     /// <summary>Whether the user holds a given capability. The preferred authorization check.</summary>
     bool Has(Permission permission);
+
+    /// <summary>S-25: the account's real SID with a Windows sign-in (<see cref="UserId"/> is its name); null otherwise.</summary>
+    string? WindowsSid => null;
+
+    /// <summary>S-25 (ADR 0020): an access block is in force on them. They hold no role and no permission, whatever their
+    /// sign-in says; <see cref="UserId"/> stays theirs, so what they still do is recorded as theirs.</summary>
+    bool IsBlocked => false;
 }

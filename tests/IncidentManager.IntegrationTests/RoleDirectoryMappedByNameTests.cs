@@ -39,6 +39,7 @@ public sealed class RoleDirectoryMappedByNameTests : IDisposable
         }
 
         var directory = new RoleDirectory(_services.GetRequiredService<IServiceScopeFactory>());
+        directory.Invalidate();   // as startup does, once the schema is in place
 
         directory.RolesMappedByName.Should().BeEquivalentTo(["Manager", "IR Lead"]);
     }

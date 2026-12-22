@@ -25,6 +25,7 @@ later reversed gets a new record that supersedes the old one (the old one stays,
 | [0017](0017-evidence-encryption-and-key-recovery.md) | Evidence and reports encrypted at rest, with a key that can't be lost | Accepted |
 | [0018](0018-protected-secrets.md) | Secrets without CyberArk: the SMTP sign-in entered in the app (Data Protection), and `@protected:` values encrypted to a certificate | Accepted |
 | [0019](0019-releases-are-signed-with-a-pinned-key.md) | Releases are signed with a pinned key, and a bundle's hash can be checked offline | Accepted |
+| [0020](0020-one-person-can-be-blocked.md) | One person can be blocked at once, and a disabled AD account is | Accepted |
 
 ## Template
 

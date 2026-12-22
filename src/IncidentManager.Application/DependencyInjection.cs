@@ -25,6 +25,8 @@ public static class DependencyInjection
         services.AddScoped<Admin.StageGateService>();
         services.AddScoped<Admin.AccessReviewService>();
         services.AddScoped<Admin.CaseRemovalService>();     // an archived case removed by an administrator, restored or purged
+        services.AddScoped<Admin.AccessBlockService>();   // S-25: blocking one person (Administer)
+        services.AddScoped<Admin.AccessBlockUpkeep>();    // S-25: expiry, learned SIDs, AD-disabled blocks (the system)
         services.AddScoped<Admin.OffboardingService>();   // CAP-30: one page per leaver (Administer)
         services.AddScoped<Access.AccessLogRetention>();      // PROD-52: deletes access-log entries past retention
         services.AddScoped<Import.DecidedImportRetention>();  // CAP-31: clears decided imports' stored documents

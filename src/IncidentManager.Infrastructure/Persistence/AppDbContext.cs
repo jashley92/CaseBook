@@ -62,6 +62,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<AdGroupRoleMapping> RoleMappings => Set<AdGroupRoleMapping>();
+    public DbSet<AccessBlock> AccessBlocks => Set<AccessBlock>();
     public DbSet<SavedView> SavedViews => Set<SavedView>();
     public DbSet<PinnedCase> PinnedCases => Set<PinnedCase>();
     public DbSet<OpenCaseTab> OpenCaseTabs => Set<OpenCaseTab>();

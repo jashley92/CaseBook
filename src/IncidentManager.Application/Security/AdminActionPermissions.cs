@@ -36,6 +36,7 @@ public static class AdminActionPermissions
         typeof(ApiTokenService), typeof(AccessReviewService), typeof(RetentionReviewService), typeof(OffboardingService), typeof(CaseRemovalService),
         typeof(Search.FullTextAdminService),
         typeof(TeamService),   // CAP-36
+        typeof(AccessBlockService),   // S-25
     ];
 
     public static readonly IReadOnlyDictionary<string, Permission> Required =
@@ -114,6 +115,10 @@ public static class AdminActionPermissions
             [Key<CaseRemovalService>(nameof(CaseRemovalService.RestoreAsync))] = Permission.Administer,
             [Key<CaseRemovalService>(nameof(CaseRemovalService.PurgeNowAsync))] = Permission.Administer,
             [Key<OffboardingService>(nameof(OffboardingService.RevokeTokensAsync))] = Permission.Administer,
+            // S-25: blocking one person, and letting them back in; and who's blocked.
+            [Key<AccessBlockService>(nameof(AccessBlockService.ListAsync))] = Permission.Administer,
+            [Key<AccessBlockService>(nameof(AccessBlockService.BlockAsync))] = Permission.Administer,
+            [Key<AccessBlockService>(nameof(AccessBlockService.LiftAsync))] = Permission.Administer,
             [Key<OffboardingService>(nameof(OffboardingService.VoidCalendarLinkAsync))] = Permission.Administer,
             [Key<IAccessLogService>(nameof(IAccessLogService.QueryAsync))] = Permission.Administer,
             [Key<IAccessLogService>(nameof(IAccessLogService.WriteCsvAsync))] = Permission.Administer,   // CAP-32: the export

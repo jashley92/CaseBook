@@ -15,6 +15,7 @@ public sealed class CurrentUser : ICurrentUser
     private readonly IHttpContextAccessor _http;
     private readonly AuthenticationStateProvider _authState;
     private readonly Func<IRoleDirectory?> _roles;
+    private readonly Func<IAccessBlocks?> _blocks;
     private ClaimsPrincipal? _cached;
 
     /// <param name="services">
@@ -27,6 +28,7 @@ public sealed class CurrentUser : ICurrentUser
         _http = http;
         _authState = authState;
         _roles = () => services.GetService<IRoleDirectory>();
+        _blocks = () => services.GetService<IAccessBlocks>();   // S-25: the same singleton, resolved late for the same reason
         // S-10: the circuit's principal can be refreshed in place (roles/permissions re-derived); drop the cached one.
         _authState.AuthenticationStateChanged += _ => _cached = null;
     }
@@ -59,11 +61,23 @@ public sealed class CurrentUser : ICurrentUser
 
     public bool IsAuthenticated => Principal.Identity?.IsAuthenticated == true;
 
-    public string UserId =>
-        Principal.FindFirstValue(ClaimTypes.NameIdentifier)
-        ?? Principal.FindFirstValue(ClaimTypes.Upn)
-        ?? Principal.Identity?.Name
-        ?? "system";
+    public string UserId => IdOf(Principal) ?? "system";
+
+    /// <summary>The stable id a principal is known by: the dev sign-in's or a token's id, else its UPN, else its name. A
+    /// Windows sign-in has only the last, so its id is <c>DOMAIN\sam</c>, not its SID (<see cref="SidOf"/>).</summary>
+    public static string? IdOf(ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? principal.FindFirstValue(ClaimTypes.Upn)
+        ?? principal.Identity?.Name;
+
+    /// <summary>S-25: the account's own SID on a Windows sign-in; null on any other.</summary>
+    public static string? SidOf(ClaimsPrincipal principal) => principal.FindFirstValue(ClaimTypes.PrimarySid);
+
+    public string? WindowsSid => SidOf(Principal);
+
+    // S-25: asked again on every check, so a block reaches the work of a page already open at its next call, before the
+    // page's own principal is refreshed. IsAuthenticated and UserId stay as they are: what they still do is theirs.
+    public bool IsBlocked => _blocks().On(Principal) is not null;
 
     // Windows auth only exposes DOMAIN\sam as the name; resolve the real AD display name (cached),
     // degrading to the bare username so the UI never shows the domain. Dev auth already sets a real name.
@@ -73,7 +87,7 @@ public sealed class CurrentUser : ICurrentUser
 
     public string? Email => Principal.FindFirstValue(ClaimTypes.Email);
 
-    public IReadOnlySet<AppRole> Roles =>
+    public IReadOnlySet<AppRole> Roles => IsBlocked ? new HashSet<AppRole>() :
         Principal.FindAll(ClaimTypes.Role)
             .Select(c => RoleDefinitions.TryParseRole(c.Value, out var r) ? (AppRole?)r : null)
             .Where(r => r is not null)
@@ -85,14 +99,14 @@ public sealed class CurrentUser : ICurrentUser
 
     // S-14: role claims that name a CaseBook role — built-in or custom. Windows can also carry group SIDs as role
     // claims; those aren't roles here, so anything the directory doesn't know (and isn't built-in) is dropped.
-    public IReadOnlyList<string> RoleNames =>
+    public IReadOnlyList<string> RoleNames => IsBlocked ? [] :
         Principal.FindAll(ClaimTypes.Role)
             .Select(c => c.Value)
             .Where(v => RoleDefinitions.TryParseRole(v, out _) || (_roles()?.IsRole(v) ?? false))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    public IReadOnlySet<Permission> Permissions =>
+    public IReadOnlySet<Permission> Permissions => IsBlocked ? new HashSet<Permission>() :
         Principal.FindAll(AppClaimTypes.Permission)
             .Select(c => Enum.TryParse<Permission>(c.Value, out var p) ? (Permission?)p : null)
             .Where(p => p is not null)
@@ -100,5 +114,5 @@ public sealed class CurrentUser : ICurrentUser
             .ToHashSet();
 
     public bool Has(Permission permission) =>
-        Principal.HasClaim(AppClaimTypes.Permission, permission.ToString());
+        Principal.HasClaim(AppClaimTypes.Permission, permission.ToString()) && !IsBlocked;
 }

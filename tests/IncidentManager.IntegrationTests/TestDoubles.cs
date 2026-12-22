@@ -73,6 +73,16 @@ public sealed class TestCurrentUser : ICurrentUser
     public bool Has(Permission permission) => Permissions.Contains(permission);
 }
 
+/// <summary>S-25: nobody blocked.</summary>
+public sealed class NoBlocks : IAccessBlocks
+{
+    public bool Any => false;
+    public IncidentManager.Domain.Entities.AccessBlock? Find(string? userId, string? windowsSid) => null;
+    public void Enforce(IncidentManager.Domain.Entities.AccessBlock block) { }
+    public void Reload() { }
+    public event Action? Changed { add { } remove { } }
+}
+
 /// <summary>Discards explicit audit records, for tests that don't assert on the audit chain.</summary>
 public sealed class NoOpAuditWriter : IncidentManager.Application.Abstractions.IAuditWriter
 {

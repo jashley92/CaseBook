@@ -26,14 +26,18 @@ public sealed class SessionPermissionRefresher
     /// user, whose auth-state provider needs this — taking it eagerly deadlocks the container at startup (as S-14 found).
     /// </param>
     /// <param name="sids">The group-name lookup (tests stand in for the directory here); the sign-in's by default.</param>
-    public SessionPermissionRefresher(Func<IRoleDirectory> directory, bool windowsMode, SidNames? sids = null)
+    /// <param name="blocks">S-25: the access blocks in force (null: none). Someone blocked loses everything, whatever AD
+    /// says or fails to say.</param>
+    public SessionPermissionRefresher(Func<IRoleDirectory> directory, bool windowsMode, SidNames? sids = null, IAccessBlocks? blocks = null)
     {
         _directoryFactory = directory;
         _windowsMode = windowsMode;
         _sids = sids;
+        _blocks = blocks;
     }
 
     private readonly SidNames? _sids;
+    private readonly IAccessBlocks? _blocks;
 
     private IRoleDirectory Directory => _directoryFactory();
 
@@ -43,12 +47,29 @@ public sealed class SessionPermissionRefresher
     /// </summary>
     public ClaimsPrincipal? Refresh(ClaimsPrincipal principal) =>
         principal.Identity?.IsAuthenticated != true ? null
+            : _blocks.On(principal) is not null ? Stripped(principal)
             : Apply(principal, _windowsMode ? RoleClaimsTransformer.GroupCandidates(principal, _sids) : null);
 
     /// <summary>As <see cref="Refresh"/>, without holding the caller's thread while group names are looked up.</summary>
-    public async Task<ClaimsPrincipal?> RefreshAsync(ClaimsPrincipal principal) =>
-        principal.Identity?.IsAuthenticated != true ? null
-            : Apply(principal, _windowsMode ? await RoleClaimsTransformer.GroupCandidatesAsync(principal, _sids) : null);
+    public async Task<ClaimsPrincipal?> RefreshAsync(ClaimsPrincipal principal)
+    {
+        if (principal.Identity?.IsAuthenticated != true) return null;
+        // S-25: first, so a slow directory doesn't hold it up, and a partial answer from it doesn't keep roles
+        // (KeptOnPartialAnswer); and again after, as they may have been blocked while the directory was answering.
+        if (_blocks.On(principal) is not null) return Stripped(principal);
+        var groups = _windowsMode ? await RoleClaimsTransformer.GroupCandidatesAsync(principal, _sids) : null;
+        return _blocks.On(principal) is not null ? Stripped(principal) : Apply(principal, groups);
+    }
+
+    // S-25: the principal with no role or permission; null when it has none already. A dev sign-in's roles are only on
+    // the principal, so its open page doesn't get them back when the block is lifted: a reload does.
+    private ClaimsPrincipal? Stripped(ClaimsPrincipal principal) =>
+        principal.HasClaim(c => c.Type == AppClaimTypes.Permission || IsAppRoleClaim(c)) ? WithGrants(principal, [], []) : null;
+
+    /// <summary>S-25: the same sign-in holding no CaseBook role and no permission (the no-access page, for someone
+    /// blocked). Any role claim and every permission claim go, as the directory can't be asked which are CaseBook's.</summary>
+    public static ClaimsPrincipal WithoutGrants(ClaimsPrincipal principal) =>
+        Rebuilt(principal, c => c.Type != AppClaimTypes.Permission && c.Type != ClaimTypes.Role, [], []);
 
     private ClaimsPrincipal? Apply(ClaimsPrincipal principal, RoleClaimsTransformer.GroupNames? groups)
     {
@@ -67,12 +88,18 @@ public sealed class SessionPermissionRefresher
 
         if (heldRoles.SetEquals(roles) && heldPerms.SetEquals(permNames)) return null;
 
-        // Keep each authenticated identity minus the app-role and permission claims, then add the current ones.
+        return WithGrants(principal, roles, permNames);
+    }
+
+    // Keep each authenticated identity minus the app-role and permission claims, then add the current ones.
+    private ClaimsPrincipal WithGrants(ClaimsPrincipal principal, IEnumerable<string> roles, IEnumerable<string> permNames) =>
+        Rebuilt(principal, c => c.Type != AppClaimTypes.Permission && !IsAppRoleClaim(c), roles, permNames);
+
+    private static ClaimsPrincipal Rebuilt(ClaimsPrincipal principal, Func<Claim, bool> keep, IEnumerable<string> roles, IEnumerable<string> permNames)
+    {
         var identities = principal.Identities
             .Where(i => i.IsAuthenticated)
-            .Select(i => new ClaimsIdentity(
-                i.Claims.Where(c => c.Type != AppClaimTypes.Permission && !IsAppRoleClaim(c)).Select(c => c.Clone()),
-                i.AuthenticationType, i.NameClaimType, i.RoleClaimType))
+            .Select(i => new ClaimsIdentity(i.Claims.Where(keep).Select(c => c.Clone()), i.AuthenticationType, i.NameClaimType, i.RoleClaimType))
             .ToList();
         var granted = new ClaimsIdentity { Label = RoleClaimsTransformer.GrantsLabel };
         foreach (var r in roles) granted.AddClaim(new Claim(ClaimTypes.Role, r));

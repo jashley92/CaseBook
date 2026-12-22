@@ -39,7 +39,11 @@ public sealed record OffboardingView(
     int SystemTokensCreated,
     bool CalendarFeedOn,
     bool CalendarLinkLive,
-    DateTimeOffset? CalendarLinkExpiresAtUtc);
+    DateTimeOffset? CalendarLinkExpiresAtUtc)
+{
+    /// <summary>S-25: the id CaseBook knows them by (<c>DOMAIN\sam</c> with Windows sign-in), for blocking them.</summary>
+    public string UserId { get; init; } = "";
+}
 
 /// <summary>
 /// CAP-30: the offboarding page for a person who leaves, opened from Known users in the access review. What used to be
@@ -119,7 +123,7 @@ public sealed class OffboardingService(
             Domain.Common.RoleList.Split(person.RolesCsv, roleNames.Contains),
             person.LastSeenUtc, now - person.LastSeenUtc > AccessReviewService.DormantAfter,
             cases, Math.Max(0, hiddenCases), visibleTasks, Math.Max(0, hiddenTasks), tokens, systemTokens,
-            feedOn, linkLive, linkLive ? linkExpires : null);
+            feedOn, linkLive, linkLive ? linkExpires : null) { UserId = sid };
     }
 
     /// <summary>

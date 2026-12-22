@@ -614,6 +614,22 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
     }
 }
 
+/// <summary>S-25: the per-person access blocks. Read every 30 seconds for the few not lifted.</summary>
+public sealed class AccessBlockConfiguration : IEntityTypeConfiguration<AccessBlock>
+{
+    public void Configure(EntityTypeBuilder<AccessBlock> b)
+    {
+        b.ToTable("AccessBlocks");
+        b.Property(x => x.UserId).HasMaxLength(AccessBlock.MaxUserId).IsRequired();
+        b.Property(x => x.WindowsSid).HasMaxLength(AccessBlock.MaxSid);
+        b.Property(x => x.DisplayName).HasMaxLength(256).IsRequired();
+        b.Property(x => x.Reason).HasMaxLength(AccessBlock.MaxReason).IsRequired();
+        b.Property(x => x.BlockedBy).HasMaxLength(256).IsRequired();
+        b.Property(x => x.LiftedBy).HasMaxLength(256);
+        b.HasIndex(x => x.LiftedAtUtc);
+    }
+}
+
 public sealed class AdGroupRoleMappingConfiguration : IEntityTypeConfiguration<AdGroupRoleMapping>
 {
     public void Configure(EntityTypeBuilder<AdGroupRoleMapping> b)

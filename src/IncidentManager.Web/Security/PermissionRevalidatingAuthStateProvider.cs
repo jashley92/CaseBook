@@ -1,3 +1,4 @@
+using IncidentManager.Application.Abstractions;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 
@@ -9,6 +10,7 @@ namespace IncidentManager.Web.Security;
 /// changed it publishes the updated principal, so page authorization, AuthorizeViews and service-level checks all
 /// follow — someone whose access is removed loses it within minutes instead of whenever they next reconnect, and
 /// someone granted access gets it without reloading.
+/// <para>S-25: it doesn't wait for the tick when the person is blocked or let back in (<see cref="IAccessBlocks.Changed"/>).</para>
 /// </summary>
 public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticationStateProvider, IDisposable
 {
@@ -20,12 +22,18 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
     private readonly CancellationTokenSource _stop = new();
     private bool _looping;
     private bool _publishing;
+    private readonly IAccessBlocks? _blocks;
+    // S-25: one re-check at a time: one begun before a block, waiting on a slow directory, would otherwise publish the old
+    // permissions over the ones just taken away.
+    private readonly SemaphoreSlim _checking = new(1, 1);
+    private bool _wasBlocked;
 
     public PermissionRevalidatingAuthStateProvider(SessionPermissionRefresher refresher,
-        ILogger<PermissionRevalidatingAuthStateProvider> log)
+        ILogger<PermissionRevalidatingAuthStateProvider> log, IAccessBlocks? blocks = null)
     {
         _refresher = refresher;
         _log = log;
+        _blocks = blocks;
         AuthenticationStateChanged += OnChanged;
     }
 
@@ -35,7 +43,23 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
     {
         if (_looping || _publishing) return;
         _looping = true;
+        if (_blocks is not null) _blocks.Changed += OnBlocksChanged;
         _ = LoopAsync(_stop.Token);
+    }
+
+    private void OnBlocksChanged() => _ = RecheckBlockAsync();
+
+    // Every open session hears of each change; only the one it's about is re-checked.
+    private async Task RecheckBlockAsync()
+    {
+        try
+        {
+            if (_blocks.On((await GetAuthenticationStateAsync()).User) is not null != _wasBlocked) await RevalidateAsync();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Couldn't re-check a session after an access block changed; its next re-check will");
+        }
     }
 
     private async Task LoopAsync(CancellationToken ct)
@@ -60,19 +84,26 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
     /// <summary>Re-derives the current principal's access and publishes it if it changed. Returns whether it did.</summary>
     public async Task<bool> RevalidateAsync()
     {
-        var state = await GetAuthenticationStateAsync();
-        if (await _refresher.RefreshAsync(state.User) is not { } updated) return false;
+        await _checking.WaitAsync(CancellationToken.None);   // the check it waits for is bounded, and a page closing needs nothing from it
+        try
+        {
+            var state = await GetAuthenticationStateAsync();
+            _wasBlocked = _blocks.On(state.User) is not null;
+            if (await _refresher.RefreshAsync(state.User) is not { } updated) return false;
 
-        _publishing = true;
-        try { SetAuthenticationState(Task.FromResult(new AuthenticationState(updated))); }
-        finally { _publishing = false; }
-        _log.LogInformation("Refreshed CaseBook permissions for an open session of {User}", updated.Identity?.Name);
-        return true;
+            _publishing = true;
+            try { SetAuthenticationState(Task.FromResult(new AuthenticationState(updated))); }
+            finally { _publishing = false; }
+            _log.LogInformation("Refreshed CaseBook permissions for an open session of {User}", updated.Identity?.Name);
+            return true;
+        }
+        finally { _checking.Release(); }
     }
 
     public void Dispose()
     {
         AuthenticationStateChanged -= OnChanged;
+        if (_blocks is not null) _blocks.Changed -= OnBlocksChanged;
         _stop.Cancel();
         _stop.Dispose();
     }

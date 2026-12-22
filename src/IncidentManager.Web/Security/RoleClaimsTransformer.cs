@@ -18,12 +18,16 @@ public sealed class RoleClaimsTransformer : IClaimsTransformation
     private static ILogger? _log;   // the first instance's; the lookups below are static (shared with the S-10 re-check)
     private readonly IRoleDirectory _directory;
     private readonly SidNames? _sids;
+    private readonly IAccessBlocks? _blocks;
 
     /// <param name="sids">Tests only: stands in for the shared SID lookup.</param>
-    public RoleClaimsTransformer(IRoleDirectory directory, ILogger<RoleClaimsTransformer>? log = null, SidNames? sids = null)
+    /// <param name="blocks">S-25: the access blocks in force (null: none).</param>
+    public RoleClaimsTransformer(IRoleDirectory directory, ILogger<RoleClaimsTransformer>? log = null, SidNames? sids = null,
+        IAccessBlocks? blocks = null)
     {
         _directory = directory;
         _sids = sids;
+        _blocks = blocks;
         _log ??= log;
     }
 
@@ -32,6 +36,9 @@ public sealed class RoleClaimsTransformer : IClaimsTransformation
         // BUG-574: run again on the same principal (each AuthenticateAsync in a request transforms it), it added another
         // identity each time; the grants are made once.
         if (principal.Identity?.IsAuthenticated != true || principal.Identities.Any(i => i.Label == GrantsLabel))
+            return principal;
+        // S-25: someone blocked is granted nothing, and before AD is asked anything.
+        if (_blocks.On(principal) is not null)
             return principal;
 
         // A group not named in time gives this request only its by-SID mappings (BUG-565, failing closed).

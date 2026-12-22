@@ -113,6 +113,7 @@ public sealed class ReloadOrderingTests : IDisposable
             await db.SaveChangesAsync();
         }
         var directory = new RoleDirectory(services.GetRequiredService<IServiceScopeFactory>());
+        directory.Invalidate();   // as startup does, once the schema is in place
         directory.RolesForGroups([@"CORP\SOC"]).Should().Equal("Analyst");
 
         held.Arm();

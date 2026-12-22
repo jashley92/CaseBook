@@ -49,8 +49,11 @@ else
     </p>
     <p class="small text-muted mb-4">
         Roles come from Active Directory groups, read at each sign-in. To take them away, remove the person from those
-        groups in AD (or disable the account); CaseBook doesn't change AD.
+        groups in AD (or disable the account); CaseBook doesn't change AD. To keep them out at once, block them below.
     </p>
+
+    @* S-25: a disabled AD account keeps working for a while (Windows caches the sign-in); a block doesn't wait. *@
+    <BlockedPeoplePanel UserId="@v.UserId" DisplayName="@v.DisplayName" />
 
     <h6 class="text-uppercase small text-muted">Open cases they command or are on</h6>
     @if (v.Cases.Count == 0 && v.HiddenCases == 0)
