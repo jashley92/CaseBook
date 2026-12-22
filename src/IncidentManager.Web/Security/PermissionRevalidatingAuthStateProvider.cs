@@ -12,10 +12,8 @@ namespace IncidentManager.Web.Security;
 /// follow — someone whose access is removed loses it within minutes instead of whenever they next reconnect, and
 /// someone granted access gets it without reloading.
 /// <para>S-25: it doesn't wait for the tick when the person is blocked or let back in (<see cref="IAccessBlocks.Changed"/>).</para>
-/// <para>It keeps the circuit's principal free of the Windows sign-in's token (<see cref="Detached"/>): the host hands it
-/// the connection's WindowsPrincipal, whose name and claims are read from a logon token that's disposed when that
-/// connection's request ends, while the circuit lives on. Then the block check on the page and in this re-check failed
-/// with "Cannot access a disposed object ... SafeAccessTokenHandle".</para>
+/// <para>S-25: it keeps a copy of the Windows sign-in (<see cref="Detached"/>), as the circuit outlives the connection whose
+/// request disposes its token, and a read of that token then throws (ObjectDisposedException, SafeAccessTokenHandle).</para>
 /// </summary>
 public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticationStateProvider, IDisposable
 {
@@ -60,8 +58,7 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
         try
         {
             var user = (await state).User;
-            if (user.Identities.All(i => i.GetType() == typeof(ClaimsIdentity))) return;   // nothing to read from outside itself
-            Publish(Detached(user));
+            if (HoldsToken(user)) Publish(Detached(user));
         }
         catch (Exception ex)
         {
@@ -69,14 +66,12 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
         }
     }
 
-    /// <summary><paramref name="user"/> as plain claims identities, each with its claims, authentication type, name and
-    /// role claim types and label: the same sign-in, with nothing left to read from a WindowsIdentity's token. Not
-    /// WindowsIdentity.Clone, which duplicates the token (a handle per circuit).</summary>
-    public static ClaimsPrincipal Detached(ClaimsPrincipal user) =>
-        new(user.Identities.Select(i => new ClaimsIdentity(i.Claims.Select(c => c.Clone()), i.AuthenticationType, i.NameClaimType, i.RoleClaimType)
-        {
-            Label = i.Label,
-        }));
+    /// <summary>Whether any of the principal's identities is more than plain claims (a WindowsIdentity reads its token).</summary>
+    public static bool HoldsToken(ClaimsPrincipal user) => user.Identities.Any(i => i.GetType() != typeof(ClaimsIdentity));
+
+    /// <summary><paramref name="user"/> as plain copies of its identities. Not WindowsIdentity.Clone, which duplicates the
+    /// token (a handle per circuit).</summary>
+    public static ClaimsPrincipal Detached(ClaimsPrincipal user) => new(user.Identities.Select(i => SessionPermissionRefresher.Copied(i)));
 
     private void Publish(ClaimsPrincipal user)
     {

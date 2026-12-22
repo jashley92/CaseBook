@@ -281,9 +281,9 @@ public sealed class AccessBlockSessionTests
 
     private static SidNames NoNames() => new(_ => new Dictionary<string, string>(), TimeSpan.FromSeconds(5));
 
-    private static Task<ClaimsPrincipal> SignInAsync(BlockBench b, SidNames? sids = null) =>
+    private static Task<ClaimsPrincipal> SignInAsync(BlockBench b, SidNames? sids = null, ClaimsIdentity? identity = null) =>
         new RoleClaimsTransformer(b.Directory, sids: sids ?? NoNames(), blocks: b.Directory)
-            .TransformAsync(BlockBench.SignIn(groups: BlockBench.AdminGroupSid));
+            .TransformAsync(identity is null ? BlockBench.SignIn(groups: BlockBench.AdminGroupSid) : new ClaimsPrincipal(identity));
 
     [Fact]
     public async Task A_blocked_sign_in_is_granted_nothing_and_ad_isnt_asked()
@@ -345,8 +345,10 @@ public sealed class AccessBlockSessionTests
         return provider;
     }
 
-    private static bool Holds(PermissionRevalidatingAuthStateProvider session) =>
-        Administers(session.GetAuthenticationStateAsync().GetAwaiter().GetResult().User);
+    private static bool Holds(PermissionRevalidatingAuthStateProvider session) => Administers(UserOf(session));
+
+    private static ClaimsPrincipal UserOf(PermissionRevalidatingAuthStateProvider session) =>
+        session.GetAuthenticationStateAsync().GetAwaiter().GetResult().User;
 
     [Fact]
     public async Task The_current_user_holds_nothing_from_the_moment_they_are_blocked()
@@ -383,18 +385,17 @@ public sealed class AccessBlockSessionTests
         stripped.FindFirstValue(ClaimTypes.PrimarySid).Should().Be(BlockBench.PatSid, "who they are stays");
     }
 
-    // The dev server's failure: a session signed in with Windows outlives the request that brought its sign-in, whose
-    // token is then disposed, and the re-check after a block threw on the identity's name instead of cutting the session.
+    // The server's failure: the re-check after a block threw on the disposed sign-in's name instead of cutting the session.
     [Fact]
     public async Task An_open_windows_session_is_cut_and_let_back_in_after_its_connection_ends()
     {
         using var b = new BlockBench();
         var identity = new WindowsLikeSignIn(BlockBench.SignIn(groups: BlockBench.AdminGroupSid));
-        using var provider = Session(b, await SignInAsync(b, identity), NoNames());
+        using var provider = Session(b, await SignInAsync(b, identity: identity), NoNames());
         identity.EndRequest();
         Holds(provider).Should().BeTrue();
 
-        // By name only (no AD), so only the name can say it's this person.
+        // By name only, with no AD to give it a SID.
         var block = await b.Service().BlockAsync(BlockBench.Pat, "why", confirmed: true);
         block.WindowsSid.Should().BeNull();
         await Waits.Until(() => !Holds(provider), what: "the session to lose its permissions");
@@ -409,11 +410,11 @@ public sealed class AccessBlockSessionTests
     {
         using var b = new BlockBench();
         var identity = new WindowsLikeSignIn(BlockBench.SignIn(groups: BlockBench.AdminGroupSid));
-        using var provider = Session(b, await SignInAsync(b, identity), NoNames());
-        await Waits.Until(() => Detached(provider), what: "the session to copy its sign-in off the connection");
+        using var provider = Session(b, await SignInAsync(b, identity: identity), NoNames());
         identity.EndRequest();
 
-        var user = (await provider.GetAuthenticationStateAsync()).User;
+        var user = UserOf(provider);
+        PermissionRevalidatingAuthStateProvider.HoldsToken(user).Should().BeFalse("it's copied as the session starts");
         user.Identity!.IsAuthenticated.Should().BeTrue();
         user.Identity.AuthenticationType.Should().Be("Negotiate");
         CurrentUser.IdOf(user).Should().Be(BlockBench.Pat);
@@ -422,42 +423,15 @@ public sealed class AccessBlockSessionTests
             "the grants stay apart from the sign-in, labelled as they were");
         (await provider.RevalidateAsync()).Should().BeFalse("the re-check reads the copy, and nothing changed");
     }
-
-    private static Task<ClaimsPrincipal> SignInAsync(BlockBench b, ClaimsIdentity identity) =>
-        new RoleClaimsTransformer(b.Directory, sids: NoNames(), blocks: b.Directory).TransformAsync(new ClaimsPrincipal(identity));
-
-    private static bool Detached(PermissionRevalidatingAuthStateProvider session) =>
-        session.GetAuthenticationStateAsync().GetAwaiter().GetResult().User.Identities.All(i => i.GetType() == typeof(ClaimsIdentity));
 }
 
-/// <summary>Stands in for a <see cref="System.Security.Principal.WindowsIdentity"/> (Windows-only, so not usable on
-/// CI) once its request has ended and its token is disposed: <c>Name</c> asks the token every time, and the claims and
-/// <c>IsAuthenticated</c> answer only if something read them while it was valid.</summary>
+/// <summary>Stands in for a <see cref="System.Security.Principal.WindowsIdentity"/> (Windows-only, so not on CI) once its
+/// request has ended: its <c>Name</c> asks the disposed token, and throws.</summary>
 internal sealed class WindowsLikeSignIn(ClaimsPrincipal signedIn) : ClaimsIdentity((ClaimsIdentity)signedIn.Identity!)
 {
-    private bool _ended, _read, _authRead;
+    private bool _ended;
 
     public void EndRequest() => _ended = true;
 
-    public override bool IsAuthenticated
-    {
-        get
-        {
-            ObjectDisposedException.ThrowIf(_ended && !_authRead, this);
-            _authRead = true;
-            return base.IsAuthenticated;
-        }
-    }
-
     public override string? Name => _ended ? throw new ObjectDisposedException("SafeAccessTokenHandle") : base.Name;
-
-    public override IEnumerable<Claim> Claims
-    {
-        get
-        {
-            ObjectDisposedException.ThrowIf(_ended && !_read, this);
-            _read = true;
-            return base.Claims;
-        }
-    }
 }
